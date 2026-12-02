@@ -246,7 +246,7 @@ export default function CompanyEvidenceWorkspace({
           <input
             id="company-evidence-files"
             type="file"
-            accept=".pdf,application/pdf"
+            accept=".pdf,.docx,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             multiple
             onChange={(event) => setSelectedFiles(Array.from(event.currentTarget.files ?? []))}
           />
@@ -350,11 +350,17 @@ export default function CompanyEvidenceWorkspace({
 
                   <details className="company-source-view" open>
                     <summary>View original PDF alongside evidence</summary>
-                    <AuthorizedPdfFrame
-                      title={`Original PDF: ${document.original_filename}`}
-                      path={companyDocumentFilePath(companyId, document.id)}
-                      page={sourcePages[document.id]}
-                    />
+                    {document.content_type === "application/pdf" ? (
+                      <AuthorizedPdfFrame
+                        title={`Original PDF: ${document.original_filename}`}
+                        path={companyDocumentFilePath(companyId, document.id)}
+                        page={sourcePages[document.id]}
+                      />
+                    ) : (
+                      <p className="workspace-note">
+                        Text extracted directly from {document.original_filename}. Inline preview is available for PDF files.
+                      </p>
+                    )}
                   </details>
 
                   {documentEvidence.length === 0 ? (

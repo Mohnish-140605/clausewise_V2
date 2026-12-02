@@ -1,4 +1,4 @@
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from threading import Lock
 from typing import Callable
 
@@ -96,3 +96,119 @@ def extract_pdf_pages(
         ) from exc
     finally:
         document.close()
+
+
+def _extract_docx_pages(file_path: Path, *, max_pages: int) -> list[str]:
+    try:
+        from docx import Document as DocxDocument
+    except ImportError as exc:
+        raise TenderProcessingError(
+            "docx_not_installed",
+            "DOCX support requires python-docx.",
+        ) from exc
+    try:
+        doc = DocxDocument(str(file_path))
+    except Exception as exc:
+        raise TenderProcessingError(
+            "invalid_docx",
+            "The uploaded file could not be read as a valid DOCX document.",
+        ) from exc
+
+    blocks: list[str] = []
+    for paragraph in doc.paragraphs:
+        text = paragraph.text.strip()
+        if text:
+            blocks.append(text)
+    for table in doc.tables:
+        for row in table.rows:
+            cells = [cell.text.strip().replace("\n", " ") for cell in row.cells]
+            if any(cells):
+                blocks.append(" | ".join(cells))
+
+    if not blocks:
+        raise TenderProcessingError("empty_document", "The DOCX document contains no text.")
+
+    pages: list[str] = []
+    current_lines: list[str] = []
+    current_len = 0
+    for block in blocks:
+        if current_lines and current_len + len(block) > 3500:
+            pages.append("\n".join(current_lines))
+            current_lines = [block]
+            current_len = len(block)
+        else:
+            current_lines.append(block)
+            current_len += len(block) + 1
+    if current_lines:
+        pages.append("\n".join(current_lines))
+    if len(pages) > max_pages:
+        raise TenderProcessingError(
+            "page_limit_exceeded",
+            f"The document has more than the supported {max_pages} pages.",
+        )
+    return pages
+
+
+def _extract_xlsx_pages(file_path: Path, *, max_pages: int) -> list[str]:
+    try:
+        import openpyxl
+    except ImportError as exc:
+        raise TenderProcessingError(
+            "xlsx_not_installed",
+            "XLSX support requires openpyxl.",
+        ) from exc
+    try:
+        workbook = openpyxl.load_workbook(filename=str(file_path), read_only=True, data_only=True)
+    except Exception as exc:
+        raise TenderProcessingError(
+            "invalid_xlsx",
+            "The uploaded file could not be read as a valid XLSX workbook.",
+        ) from exc
+
+    pages: list[str] = []
+    try:
+        for sheet in workbook.worksheets:
+            lines: list[str] = [f"Sheet: {sheet.title}"]
+            for row in sheet.iter_rows(values_only=True):
+                cells = [str(cell).strip() if cell is not None else "" for cell in row]
+                if any(cells):
+                    lines.append(" | ".join(cells))
+            if len(lines) > 1:
+                pages.append("\n".join(lines))
+    finally:
+        workbook.close()
+
+    if not pages:
+        raise TenderProcessingError("empty_document", "The XLSX workbook contains no data.")
+    if len(pages) > max_pages:
+        raise TenderProcessingError(
+            "page_limit_exceeded",
+            f"The workbook has more than the supported {max_pages} sheets/pages.",
+        )
+    return pages
+
+
+def extract_document_pages(
+    file_path: Path,
+    *,
+    max_pages: int,
+    original_filename: str | None = None,
+    content_type: str | None = None,
+    on_ocr_page: Callable[[int, int], None] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
+) -> list[str]:
+    suffix = PurePosixPath(original_filename).suffix.lower() if original_filename else file_path.suffix.lower()
+    if suffix == ".docx" or (
+        content_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    ):
+        return _extract_docx_pages(file_path, max_pages=max_pages)
+    if suffix == ".xlsx" or (
+        content_type == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    ):
+        return _extract_xlsx_pages(file_path, max_pages=max_pages)
+    return extract_pdf_pages(
+        file_path,
+        max_pages=max_pages,
+        on_ocr_page=on_ocr_page,
+        should_cancel=should_cancel,
+    )

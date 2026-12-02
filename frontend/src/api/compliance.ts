@@ -1,4 +1,4 @@
-import { apiRequest } from "./client";
+import { apiRequest, getAuthToken } from "./client";
 
 export type ComplianceOutcome =
   | "compliant"
@@ -81,4 +81,34 @@ export function getComplianceAssessment(
   return apiRequest<ComplianceAssessment>(
     `${assessmentsPath(companyId, tenderId)}/${assessmentId}`,
   );
+}
+
+export async function downloadComplianceExport(
+  companyId: string,
+  tenderId: string,
+  assessmentId: string,
+  format: "pdf" | "xlsx",
+): Promise<void> {
+  const baseUrl = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8765/api/v1";
+  const token = getAuthToken();
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const response = await fetch(
+    `${baseUrl}${assessmentsPath(companyId, tenderId)}/${assessmentId}/export?format=${format}`,
+    { headers },
+  );
+  if (!response.ok) {
+    throw new Error(`Could not export compliance report (${response.status}).`);
+  }
+  const blob = await response.blob();
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `compliance-report-${assessmentId}.${format}`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(url);
 }

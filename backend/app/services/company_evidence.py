@@ -12,7 +12,7 @@ from app.agents.company_evidence import (
 )
 from app.agents.tender_llm import InvalidTenderInterpretation
 from app.core.errors import ApplicationError
-from app.documents.pdf import TenderProcessingError, extract_pdf_pages
+from app.documents.pdf import TenderProcessingError, extract_document_pages
 from app.models.company_evidence import CompanyDocument, CompanyEvidence, CompanyEvidenceRun
 from app.models.job import Job
 from app.repositories.company_evidence import CompanyEvidenceRepository
@@ -102,9 +102,11 @@ class CompanyEvidenceProcessingService:
                 step_label=f"Fast local OCR · scanned page {page_number}/{total_ocr_pages}...",
             )
 
-        page_texts = extract_pdf_pages(
+        page_texts = extract_document_pages(
             self.storage.path_for(document.storage_key),
             max_pages=self.max_pages,
+            original_filename=document.original_filename,
+            content_type=document.content_type,
             on_ocr_page=_on_ocr_page,
             should_cancel=lambda: is_job_cancelled(self.session, job_id),
         )

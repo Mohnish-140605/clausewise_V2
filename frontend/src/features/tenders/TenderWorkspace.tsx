@@ -463,7 +463,7 @@ export default function TenderWorkspace({
                   <input
                     id="tender-pdf"
                     type="file"
-                    accept="application/pdf,.pdf"
+                    accept=".pdf,.docx,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                     disabled={isUploading}
                     onChange={(event) => {
                       void handleUpload(event.target.files?.[0]);

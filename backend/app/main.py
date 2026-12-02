@@ -70,6 +70,7 @@ def create_app(
             checkpointer=checkpointer,
         )
         application.state.workflow_runner = workflow_runner
+        application.state.ollama_provider = provider
         recovery_tasks: dict[UUID, asyncio.Task[None]] = {}
 
         async def execute_recovery(workflow_id: UUID) -> None:

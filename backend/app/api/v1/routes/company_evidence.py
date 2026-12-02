@@ -11,7 +11,7 @@ from app.api.dependencies import get_session, require_company_reviewer
 from app.core.config import settings
 from app.core.errors import ApplicationError
 from app.documents.pdf import TenderProcessingError
-from app.documents.uploads import read_validated_pdf, safe_display_filename
+from app.documents.uploads import read_validated_document, safe_display_filename
 from app.models.company_evidence import CompanyDocument, CompanyEvidence
 from app.models.job import Job
 from app.repositories.company_evidence import CompanyEvidenceRepository
@@ -66,7 +66,7 @@ async def upload_company_document(
 ) -> CompanyDocumentRead:
     CompanyService(session).get_company(company_id)
     filename = safe_display_filename(file.filename)
-    content = await read_validated_pdf(
+    content, detected_content_type = await read_validated_document(
         file,
         filename,
         max_bytes=settings.tender_upload_max_bytes,
@@ -83,7 +83,7 @@ async def upload_company_document(
         storage_key=storage_key,
         sha256=hashlib.sha256(content).hexdigest(),
         size_bytes=len(content),
-        content_type="application/pdf",
+        content_type=detected_content_type,
         extraction_status="pending",
     )
     try:

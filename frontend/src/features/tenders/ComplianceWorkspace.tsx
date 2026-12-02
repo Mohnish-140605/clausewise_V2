@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import {
   createComplianceAssessment,
+  downloadComplianceExport,
   getComplianceAssessment,
   listComplianceAssessments,
 } from "../../api/compliance";
@@ -558,10 +559,46 @@ export default function ComplianceWorkspace({
                 new history entry and does not replace earlier assessments.
               </p>
             </div>
-            <button className="cw-btn cw-btn-secondary" type="button" onClick={() => window.print()}>
-              <span className="material-symbols-outlined">print</span>
-              Print / PDF
-            </button>
+            <div className="cw-results-export-actions" style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              <button
+                className="cw-btn cw-btn-secondary"
+                type="button"
+                onClick={() =>
+                  void downloadComplianceExport(
+                    companyId,
+                    tenderId,
+                    selectedAssessment.id,
+                    "pdf",
+                  ).catch((reason: unknown) =>
+                    setError(reason instanceof Error ? reason.message : "PDF export failed."),
+                  )
+                }
+              >
+                <span className="material-symbols-outlined">picture_as_pdf</span>
+                Export PDF
+              </button>
+              <button
+                className="cw-btn cw-btn-secondary"
+                type="button"
+                onClick={() =>
+                  void downloadComplianceExport(
+                    companyId,
+                    tenderId,
+                    selectedAssessment.id,
+                    "xlsx",
+                  ).catch((reason: unknown) =>
+                    setError(reason instanceof Error ? reason.message : "Excel export failed."),
+                  )
+                }
+              >
+                <span className="material-symbols-outlined">table_view</span>
+                Export Excel
+              </button>
+              <button className="cw-btn cw-btn-secondary" type="button" onClick={() => window.print()}>
+                <span className="material-symbols-outlined">print</span>
+                Print
+              </button>
+            </div>
           </div>
 
           <div className={`cw-result-summary cw-result-${selectedAssessment.outcome}`}>

@@ -15,6 +15,7 @@ import type { MonitoringPage } from "./AgentMonitoringPage";
 import CompanyDashboard from "./CompanyDashboard";
 import CompanyEvidenceWorkspace from "./CompanyEvidenceWorkspace";
 import ProjectFlowPage from "./ProjectFlowPage";
+import { listSystemModels, setActiveSystemModel } from "../../api/system";
 import TeamDialog from "./TeamDialog";
 
 type LoadState = "loading" | "ready" | "error";
@@ -106,6 +107,25 @@ export default function Workspace({
   const [tenderToOpenId, setTenderToOpenId] = useState<string | null>(null);
   const [tenderInitialStep, setTenderInitialStep] = useState(1);
   const [activityCounts, setActivityCounts] = useState({ paused: 0, failed: 0, active: 0 });
+  const [activeModel, setActiveModel] = useState("qwen2.5:3b");
+  const [availableModels, setAvailableModels] = useState<string[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+    listSystemModels()
+      .then((res) => {
+        if (mounted) {
+          setActiveModel(res.active_model);
+          setAvailableModels(res.available_models);
+        }
+      })
+      .catch(() => {
+        // Ignore if running in mocked test or before login
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   async function loadCompanies() {
     setLoadState("loading");
@@ -525,6 +545,41 @@ export default function Workspace({
                 aria-label="Search tenders and clauses"
               />
             </div>
+
+            {availableModels.length > 0 && (
+              <label className="cw-model-picker" title="Active local Ollama model">
+                <span className="material-symbols-outlined cw-icon-16" aria-hidden="true">
+                  smart_toy
+                </span>
+                <select
+                  aria-label="Local AI model"
+                  value={activeModel}
+                  onChange={(event) => {
+                    const nextModel = event.target.value;
+                    setActiveModel(nextModel);
+                    void setActiveSystemModel(nextModel)
+                      .then((res) => {
+                        setActiveModel(res.active_model);
+                        setAvailableModels(res.available_models);
+                        setSuccess(`Switched local AI model to ${res.active_model}.`);
+                      })
+                      .catch((reason: unknown) => {
+                        setError(
+                          reason instanceof Error
+                            ? reason.message
+                            : "Could not switch local AI model.",
+                        );
+                      });
+                  }}
+                >
+                  {availableModels.map((modelName) => (
+                    <option key={modelName} value={modelName}>
+                      {modelName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             <button
               type="button"

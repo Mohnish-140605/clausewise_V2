@@ -12,7 +12,7 @@ from app.agents.tender_analysis import (
     TenderRequirementInterpreter,
 )
 from app.agents.tender_llm import InvalidTenderInterpretation
-from app.documents.pdf import TenderProcessingError, extract_pdf_pages
+from app.documents.pdf import TenderProcessingError, extract_document_pages
 from app.models.job import Job
 from app.models.tender import TenderAnalysisRun, TenderDocument, TenderRequirement
 from app.repositories.tenders import TenderRepository
@@ -102,9 +102,11 @@ class TenderAnalysisService:
                 step_label=f"Fast local OCR · scanned page {page_number}/{total_ocr_pages}...",
             )
 
-        page_texts = extract_pdf_pages(
+        page_texts = extract_document_pages(
             self.storage.path_for(document.storage_key),
             max_pages=self.max_pages,
+            original_filename=document.original_filename,
+            content_type=document.content_type,
             on_ocr_page=_on_ocr_page,
             should_cancel=lambda: is_job_cancelled(self.session, job_id),
         )

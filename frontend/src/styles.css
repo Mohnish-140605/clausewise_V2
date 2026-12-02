@@ -8648,3 +8648,25 @@ textarea {
     justify-content: center;
   }
 }
+
+.cw-model-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #172b4d;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.cw-model-picker select {
+  border: none;
+  background: transparent;
+  color: #172b4d;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}

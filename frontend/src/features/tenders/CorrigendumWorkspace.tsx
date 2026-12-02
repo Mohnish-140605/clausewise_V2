@@ -285,7 +285,7 @@ export default function CorrigendumWorkspace({
         <input
           id="corrigendum-pdf"
           type="file"
-          accept="application/pdf,.pdf"
+          accept=".pdf,.docx,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           disabled={isUploading}
           onChange={(event) => {
             void handleUpload(event.currentTarget.files?.[0]);
