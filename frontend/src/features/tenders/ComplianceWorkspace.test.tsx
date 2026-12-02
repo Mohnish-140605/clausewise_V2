@@ -144,11 +144,12 @@ describe("compliance workspace", () => {
   it("runs an assessment and shows requirement, evidence, outcome and citations", async () => {
     render(<ComplianceWorkspace companyId="company-1" tenderId="tender-1" />);
 
-    const runButton = await screen.findByRole("button", { name: "Run assessment directly" });
+    const runButton = await screen.findByRole("button", { name: /Run Assessment/i });
     await waitFor(() => expect(runButton).toBeEnabled());
     fireEvent.click(runButton);
 
-    expect(await screen.findByText("Result: Non-Compliant")).toBeInTheDocument();
+    expect(await screen.findByText("Overall Result")).toBeInTheDocument();
+    expect(screen.getAllByText("Non-Compliant").length).toBeGreaterThan(0);
     expect(
       screen.getAllByText("Minimum annual turnover shall be INR 1 crore."),
     ).toHaveLength(2);
@@ -173,7 +174,8 @@ describe("compliance workspace", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: /Non-Compliant.*1 requirements/ }),
     );
-    expect(await screen.findByText("Result: Non-Compliant")).toBeInTheDocument();
+    expect(await screen.findByText("Overall Result")).toBeInTheDocument();
+    expect(screen.getAllByText("Non-Compliant").length).toBeGreaterThan(0);
   });
 
   it("prominently flags an approved requirement whose citation is unsupported", async () => {
@@ -199,7 +201,7 @@ describe("compliance workspace", () => {
     });
 
     render(<ComplianceWorkspace companyId="company-1" tenderId="tender-1" />);
-    const runButton = await screen.findByRole("button", { name: "Run assessment directly" });
+    const runButton = await screen.findByRole("button", { name: /Run Assessment/i });
     await waitFor(() => expect(runButton).toBeEnabled());
     fireEvent.click(runButton);
 
@@ -228,7 +230,7 @@ describe("compliance workspace", () => {
 
     render(<ComplianceWorkspace companyId="company-1" tenderId="tender-1" />);
     const startButton = await screen.findByRole("button", {
-      name: "Start tender-to-compliance workflow",
+      name: /Start Workflow/i,
     });
     expect(await screen.findByText("company-financials.pdf")).toBeInTheDocument();
     fireEvent.click(startButton);
@@ -261,7 +263,7 @@ describe("compliance workspace", () => {
     );
 
     const startButton = await screen.findByRole("button", {
-      name: "Start tender-to-compliance workflow",
+      name: /Start Workflow/i,
     });
     expect(await screen.findByText("Upload an original tender PDF before starting this workflow."))
       .toBeInTheDocument();

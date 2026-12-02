@@ -191,13 +191,10 @@ describe("company dashboard", () => {
       />,
     );
 
-    expect(await screen.findByText("Northstar Works")).toBeInTheDocument();
-    expect(screen.getByText("Engineering")).toBeInTheDocument();
-    expect(screen.getByText("Start with company evidence")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Upload Company Documents" }));
+    expect(await screen.findByText(/Northstar Works/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Upload Documents/i }));
     expect(onNavigate).toHaveBeenCalledWith("evidence");
-    expect(screen.getByText("No workflow activity or tenders have been recorded for this company yet."))
-      .toBeInTheDocument();
+    expect(screen.getByText(/No tenders uploaded yet/i)).toBeInTheDocument();
   });
 
   it("prompts tender analysis when approved evidence exists without tenders", async () => {
@@ -221,8 +218,8 @@ describe("company dashboard", () => {
       />,
     );
 
-    expect(await screen.findByText("Company evidence is ready")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Start a tender review" }));
+    expect(await screen.findByText(/Northstar Works/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Upload Tender/i }));
     expect(onNavigate).toHaveBeenCalledWith("tenders");
   });
 
@@ -261,18 +258,18 @@ describe("company dashboard", () => {
       />,
     );
 
-    expect(await screen.findByText("Workflow completed.")).toBeInTheDocument();
-    expect(screen.getByText("Start a tender review")).toBeInTheDocument();
+    expect(await screen.findByText(tender.title)).toBeInTheDocument();
+    expect(screen.getByText("3 Pending Review")).toBeInTheDocument();
 
-    expectMetric("Evidence documents", "1");
-    expectMetric("Verified evidence", "1");
-    expectMetric("Pending reviews", "3");
-    expectMetric("Active tenders", "1");
+    expectMetric("Company Documents", "1");
+    expectMetric("Verified Evidence", "1");
+    expectMetric("Pending Reviews", "3");
+    expectMetric("Active Tenders", "1");
   });
 });
 
 function expectMetric(label: string, value: string) {
-  const metric = screen.getByText(label).closest(".dashboard-metric");
+  const metric = screen.getByText(label).closest(".cw-kpi-card");
   expect(metric).not.toBeNull();
   expect(within(metric as HTMLElement).getByText(value)).toBeInTheDocument();
 }

@@ -728,6 +728,11 @@ def test_document_job_wait_remains_paused_until_explicit_resume(
         )
         workflow_id = UUID(started.json()["id"])
         paused = test_client.get(f"{path}/{workflow_id}").json()
+        for _ in range(30):
+            if paused["status"] not in ("queued", "running"):
+                break
+            sleep(0.05)
+            paused = test_client.get(f"{path}/{workflow_id}").json()
         assert paused["status"] == "waiting_for_job"
         assert paused["waiting_for"] == "document_processing"
         with session_factory() as session:

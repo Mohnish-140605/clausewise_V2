@@ -114,9 +114,9 @@ export default function Workspace({
     let mounted = true;
     listSystemModels()
       .then((res) => {
-        if (mounted) {
-          setActiveModel(res.active_model);
-          setAvailableModels(res.available_models);
+        if (mounted && res) {
+          setActiveModel(res.active_model ?? "qwen2.5:3b");
+          setAvailableModels(Array.isArray(res.available_models) ? res.available_models : []);
         }
       })
       .catch(() => {
@@ -132,12 +132,13 @@ export default function Workspace({
     setLoadError("");
     try {
       const loaded = await listCompanies();
-      setCompanies(loaded);
+      const safeCompanies = Array.isArray(loaded) ? loaded : [];
+      setCompanies(safeCompanies);
       setSelectedCompanyId((current) =>
-        loaded.some((company) => company.id === current)
+        safeCompanies.some((company) => company.id === current)
           ? current
-          : (loaded.find((company) => company.id === auth?.memberships[0]?.company_id)?.id ??
-            loaded[0]?.id ??
+          : (safeCompanies.find((company) => company.id === auth?.memberships[0]?.company_id)?.id ??
+            safeCompanies[0]?.id ??
             ""),
       );
       setLoadState("ready");

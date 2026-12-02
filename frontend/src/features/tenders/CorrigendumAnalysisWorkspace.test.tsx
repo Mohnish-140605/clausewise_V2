@@ -131,7 +131,7 @@ describe("corrigendum analysis section", () => {
       .toHaveValue("tender-1");
     expect(await screen.findByLabelText(/Upload corrigendum or revised tender PDF/))
       .toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Compliance assessment" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Tender Compliance Assessment" })).toBeInTheDocument();
   });
 
   it("requires a source-verified approved baseline before enabling corrigendum review", async () => {

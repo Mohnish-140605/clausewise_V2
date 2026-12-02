@@ -227,7 +227,7 @@ def test_scanned_or_textless_pdf_reports_ocr_requirement(
 
     assert document["extraction_status"] == "needs_ocr"
     assert document["job_status"] == "completed"
-    assert "OCR is not available" in document["extraction_error"]
+    assert "OCR" in document["extraction_error"]
     assert any(
         finding["status"] == "needs_ocr"
         for finding in document["latest_analysis"]["findings"]

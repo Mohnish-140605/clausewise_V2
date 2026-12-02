@@ -248,7 +248,7 @@ describe("agent and workflow monitoring", () => {
 
     expect(await screen.findByRole("heading", { name: "Compliance Assessment Engine" }))
       .toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Compliance assessment" }))
+    expect(screen.getByRole("heading", { name: "Tender Compliance Assessment" }))
       .toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Tender" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Run assessment directly" })).toBeInTheDocument();

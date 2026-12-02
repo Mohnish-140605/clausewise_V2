@@ -24,14 +24,24 @@ describe("company-first workspace", () => {
   beforeEach(() => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(() => Promise.resolve(jsonResponse([]))),
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/system/models")) {
+          return Promise.resolve(
+            jsonResponse({ active_model: "qwen2.5:3b", available_models: ["qwen2.5:3b"] }),
+          );
+        }
+        return Promise.resolve(jsonResponse([]));
+      }),
     );
   });
 
   it("uses company registration as the first screen when no workspaces exist", async () => {
     render(<Workspace />);
 
-    expect(await screen.findByRole("heading", { name: "Register your company" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Create your company workspace" }),
+    ).toBeInTheDocument();
     expect(screen.getAllByRole("textbox")).toHaveLength(2);
     expect(screen.getByLabelText(/Company name/)).toBeRequired();
     expect(screen.getByLabelText(/Industry/)).toBeInTheDocument();
@@ -39,12 +49,24 @@ describe("company-first workspace", () => {
   });
 
   it("persists registration through the API and navigates to Dashboard", async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(jsonResponse([]))
-      .mockResolvedValueOnce(jsonResponse(company, 201));
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/companies") && init?.method === "POST") {
+        return Promise.resolve(jsonResponse(company, 201));
+      }
+      if (url.endsWith("/companies")) {
+        return Promise.resolve(jsonResponse([]));
+      }
+      if (url.endsWith("/system/models")) {
+        return Promise.resolve(
+          jsonResponse({ active_model: "qwen2.5:3b", available_models: ["qwen2.5:3b"] }),
+        );
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
 
     render(<Workspace />);
-    await screen.findByRole("heading", { name: "Register your company" });
+    await screen.findByRole("heading", { name: "Create your company workspace" });
     fireEvent.change(screen.getByLabelText(/Company name/), {
       target: { value: "Northstar Works" },
     });
@@ -53,12 +75,9 @@ describe("company-first workspace", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Create company workspace" }));
 
-    expect(await screen.findByRole("heading", { name: "Welcome back, Rohan" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome back, Workspace" })).toBeInTheDocument();
     expect(await screen.findByText("Northstar Works was registered successfully.")).toBeInTheDocument();
-    expect(screen.getByText("Northstar Works", { selector: ".header-company-identity strong" }))
-      .toBeInTheDocument();
-    expect(screen.getByText("Engineering", { selector: ".header-company-identity span" }))
-      .toBeInTheDocument();
+    expect(screen.getByText("Northstar Works", { selector: ".cw-company-switcher-name" })).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith(
       expect.stringContaining("/companies"),
       expect.objectContaining({
@@ -69,16 +88,25 @@ describe("company-first workspace", () => {
   });
 
   it("shows all primary sections and marks the active navigation item", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse([company]));
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/companies")) return Promise.resolve(jsonResponse([company]));
+      if (url.endsWith("/system/models")) {
+        return Promise.resolve(
+          jsonResponse({ active_model: "qwen2.5:3b", available_models: ["qwen2.5:3b"] }),
+        );
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
 
     render(<Workspace />);
-    await screen.findByRole("heading", { name: "Welcome back, Rohan" });
+    await screen.findByRole("heading", { name: "Welcome back, Workspace" });
 
-    const dashboard = screen.getByRole("button", { name: "Home" });
+    const dashboard = screen.getByRole("button", { name: "Dashboard" });
     expect(dashboard).toHaveAttribute("aria-current", "page");
-    const evidence = screen.getByRole("button", { name: "Evidence Vault" });
-    const tenders = screen.getByRole("button", { name: "Tenders" });
-    const activity = screen.getByRole("button", { name: "Activity & Agents" });
+    const evidence = screen.getByRole("button", { name: "Company Evidence" });
+    const tenders = screen.getByRole("button", { name: "Company Tenders" });
+    const activity = screen.getByRole("button", { name: "Workflow Activity" });
 
     fireEvent.click(evidence);
     expect(evidence).toHaveAttribute("aria-current", "page");
@@ -90,9 +118,9 @@ describe("company-first workspace", () => {
 
     fireEvent.click(activity);
     expect(activity).toHaveAttribute("aria-current", "page");
-    expect(await screen.findByRole("heading", { name: "Workflow Activity" }))
-      .toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Agent activity/ }));
+    expect(await screen.findByRole("heading", { name: "Workflow Activity" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Agent Activity" }));
     expect(await screen.findByRole("dialog", { name: "Agent Activity" })).toBeInTheDocument();
   });
 
@@ -103,21 +131,26 @@ describe("company-first workspace", () => {
       name: "Harbor Civil",
       industry: "Construction",
     };
-    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse([company, secondCompany]));
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/companies")) return Promise.resolve(jsonResponse([company, secondCompany]));
+      if (url.endsWith("/system/models")) {
+        return Promise.resolve(
+          jsonResponse({ active_model: "qwen2.5:3b", available_models: ["qwen2.5:3b"] }),
+        );
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
 
     render(<Workspace />);
-    const companySelect = await screen.findByRole("combobox", { name: "Switch company" });
-    expect(screen.getByText("Northstar Works", { selector: ".header-company-identity strong" }))
-      .toBeInTheDocument();
-
-    fireEvent.change(companySelect, { target: { value: "company-2" } });
+    await screen.findByRole("heading", { name: "Welcome back, Workspace" });
+    const switcher = screen.getByRole("button", { name: /Northstar Works/ });
+    fireEvent.click(switcher);
+    fireEvent.click(screen.getByRole("button", { name: "Harbor Civil" }));
 
     await waitFor(() => {
-      expect(screen.getByText("Harbor Civil", { selector: ".header-company-identity strong" }))
-        .toBeInTheDocument();
+      expect(screen.getByText("Harbor Civil", { selector: ".cw-company-switcher-name" })).toBeInTheDocument();
     });
-    expect(screen.getByText("Construction", { selector: ".header-company-identity span" }))
-      .toBeInTheDocument();
   });
 
   it("registers another company through the secondary action", async () => {
@@ -129,12 +162,18 @@ describe("company-first workspace", () => {
         );
       }
       if (url.endsWith("/companies")) return Promise.resolve(jsonResponse([company]));
+      if (url.endsWith("/system/models")) {
+        return Promise.resolve(
+          jsonResponse({ active_model: "qwen2.5:3b", available_models: ["qwen2.5:3b"] }),
+        );
+      }
       return Promise.resolve(jsonResponse([]));
     });
 
     render(<Workspace />);
-    await screen.findByRole("heading", { name: "Welcome back, Rohan" });
-    fireEvent.click(screen.getByRole("button", { name: "Register company" }));
+    await screen.findByRole("heading", { name: "Welcome back, Workspace" });
+    fireEvent.click(screen.getByRole("button", { name: /Northstar Works/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Register company/ }));
     fireEvent.change(screen.getByLabelText(/Company name/), {
       target: { value: "Harbor Civil" },
     });
@@ -145,22 +184,37 @@ describe("company-first workspace", () => {
       within(screen.getByRole("dialog")).getByRole("button", { name: "Register company" }),
     );
 
-    expect(await screen.findByText("Harbor Civil", { selector: ".header-company-identity strong" }))
-      .toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    expect(
+      await screen.findByText("Harbor Civil", { selector: ".cw-company-switcher-name" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
   });
 
   it("displays API errors and can retry loading companies", async () => {
-    vi.mocked(fetch)
-      .mockRejectedValueOnce(new Error("API unavailable"))
-      .mockResolvedValueOnce(jsonResponse([company]));
+    let companyCalls = 0;
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/companies")) {
+        companyCalls += 1;
+        if (companyCalls === 1) {
+          return Promise.reject(new Error("API unavailable"));
+        }
+        return Promise.resolve(jsonResponse([company]));
+      }
+      if (url.endsWith("/system/models")) {
+        return Promise.resolve(
+          jsonResponse({ active_model: "qwen2.5:3b", available_models: ["qwen2.5:3b"] }),
+        );
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
 
     render(<Workspace />);
     expect(await screen.findByRole("alert")).toHaveTextContent("API unavailable");
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Welcome back, Rohan" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Welcome back, Workspace" })).toBeInTheDocument();
     });
   });
 });

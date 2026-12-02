@@ -40,7 +40,9 @@ describe("v2 app authentication gate", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send verification code" }));
     fireEvent.click(await screen.findByRole("button", { name: "Verify & continue" }));
 
-    expect(await screen.findByRole("heading", { name: "Register your company" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Create your company workspace" }),
+    ).toBeInTheDocument();
     expect(window.localStorage.getItem("clausewise_auth_token")).toBe("session-token");
   });
 
@@ -54,7 +56,9 @@ describe("v2 app authentication gate", () => {
     }));
 
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "Register your company" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Create your company workspace" }),
+    ).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/auth/me"), expect.any(Object));
   });
 });
