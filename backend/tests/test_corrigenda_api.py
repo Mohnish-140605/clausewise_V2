@@ -5,6 +5,7 @@ from uuid import UUID
 
 import fitz
 from fastapi.testclient import TestClient
+from tests.conftest import authenticate_test_client
 from pydantic import BaseModel
 from sqlalchemy import select
 
@@ -202,6 +203,7 @@ def test_approved_bundled_change_can_be_corrected_without_rewriting_history(
         CorrigendumAnalysisAgent(CorrectionScenarioProvider()),
     )
     with TestClient(app) as client:
+        authenticate_test_client(client)
         company_id, tender_id = create_company_and_tender(client, "Correction Company")
         approve_original_requirements(client, company_id, tender_id)
         base_url = f"/api/v1/companies/{company_id}/tenders/{tender_id}"
@@ -479,6 +481,7 @@ def test_corrigenda_are_versioned_reviewed_and_company_scoped(
         CorrigendumAnalysisAgent(VersionedCorrigendumProvider()),
     )
     with TestClient(app) as client:
+        authenticate_test_client(client)
         company_id, tender_id = create_company_and_tender(client)
         original = approve_original_requirements(client, company_id, tender_id)
         base_url = f"/api/v1/companies/{company_id}/tenders/{tender_id}"
@@ -709,6 +712,7 @@ def test_corrigendum_upload_validation_and_provider_failures_are_visible(
     provider = InvalidProvider()
     app = make_test_app(session_factory, CorrigendumAnalysisAgent(provider))
     with TestClient(app) as client:
+        authenticate_test_client(client)
         company_id, tender_id = create_company_and_tender(client)
         approve_original_requirements(client, company_id, tender_id)
         base_url = f"/api/v1/companies/{company_id}/tenders/{tender_id}"
@@ -826,6 +830,7 @@ def test_corrigendum_upload_requires_an_approved_original_baseline(
 
     app = make_test_app(session_factory, CorrigendumAnalysisAgent(UnusedProvider()))
     with TestClient(app) as client:
+        authenticate_test_client(client)
         company_id, tender_id = create_company_and_tender(client)
         base_url = f"/api/v1/companies/{company_id}/tenders/{tender_id}"
         original = upload_pdf(

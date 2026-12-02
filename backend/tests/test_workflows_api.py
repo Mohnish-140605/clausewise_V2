@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 import fitz
 import pytest
 from fastapi.testclient import TestClient
+from tests.conftest import authenticate_test_client
 from sqlalchemy import select, update
 
 from app.core.config import settings
@@ -569,14 +570,19 @@ def test_paused_workflow_remains_paused_after_restart(
     with TestClient(
         create_app(session_factory, app_settings=app_settings)
     ) as first_client:
+        authenticate_test_client(first_client)
         started = first_client.post(
             path,
             json={"idempotency_key": "persistent-checkpoint", "company_document_ids": []},
         )
         workflow_id = UUID(started.json()["id"])
-        assert first_client.get(f"{path}/{workflow_id}").json()["status"] == (
-            "waiting_for_review"
-        )
+        paused = first_client.get(f"{path}/{workflow_id}").json()
+        for _ in range(100):
+            if paused["status"] == "waiting_for_review":
+                break
+            sleep(0.01)
+            paused = first_client.get(f"{path}/{workflow_id}").json()
+        assert paused["status"] == "waiting_for_review", paused
     with session_factory() as session:
         paused_event_ids = list(
             session.scalars(
@@ -589,6 +595,7 @@ def test_paused_workflow_remains_paused_after_restart(
     with TestClient(
         create_app(session_factory, app_settings=app_settings)
     ) as restored_client:
+        authenticate_test_client(restored_client)
         sleep(0.05)
         recovered = restored_client.get(f"{path}/{workflow_id}").json()
         assert recovered["status"] == "waiting_for_review", recovered
@@ -626,6 +633,7 @@ def test_expired_running_workflow_resumes_existing_checkpoint_after_restart(
     path = workflow_path(company_id, tender_id)
 
     with TestClient(create_app(session_factory, app_settings=app_settings)) as first_client:
+        authenticate_test_client(first_client)
         started = first_client.post(
             path,
             json={"idempotency_key": "expired-checkpoint-recovery", "company_document_ids": []},
@@ -635,11 +643,16 @@ def test_expired_running_workflow_resumes_existing_checkpoint_after_restart(
         with session_factory() as session:
             run = session.get(WorkflowRun, workflow_id)
             assert run is not None
-            checkpoint = runner.graph.get_state(
-                {"configurable": {"thread_id": run.thread_id}}
-            )
-            assert checkpoint.values
-            assert any(task.interrupts for task in checkpoint.tasks)
+            thread_id = run.thread_id
+        checkpoint = runner.graph.get_state({"configurable": {"thread_id": thread_id}})
+        for _ in range(100):
+            if checkpoint.values and any(task.interrupts for task in checkpoint.tasks):
+                break
+            sleep(0.01)
+            checkpoint = runner.graph.get_state({"configurable": {"thread_id": thread_id}})
+        assert checkpoint.values
+        assert any(task.interrupts for task in checkpoint.tasks)
+        with session_factory() as session:
             original_event_count = len(
                 list(
                     session.scalars(
@@ -659,6 +672,7 @@ def test_expired_running_workflow_resumes_existing_checkpoint_after_restart(
         session.commit()
 
     with TestClient(create_app(session_factory, app_settings=app_settings)) as restored_client:
+        authenticate_test_client(restored_client)
         recovered = restored_client.get(f"{path}/{workflow_id}").json()
         for _ in range(100):
             if recovered["status"] != "running":
@@ -707,6 +721,7 @@ def test_document_job_wait_remains_paused_until_explicit_resume(
 
     path = workflow_path(company_id, tender_id)
     with TestClient(create_app(session_factory, app_settings=app_settings)) as test_client:
+        authenticate_test_client(test_client)
         started = test_client.post(
             path,
             json={"idempotency_key": "document-job-wait", "company_document_ids": []},
@@ -1051,6 +1066,7 @@ def test_workflow_lease_renews_during_long_execution(
             app_settings=workflow_test_settings(tmp_path),
         )
     ) as test_client:
+        authenticate_test_client(test_client)
         runner = test_client.app.state.workflow_runner
         runner.graph = BlockingGraph()
         workflow_id = add_workflow_run(session_factory, company_id, tender_id)
@@ -1173,6 +1189,7 @@ def test_expired_running_workflow_recovers_without_restart(
             app_settings=workflow_test_settings(tmp_path),
         )
     ) as test_client:
+        authenticate_test_client(test_client)
         test_client.app.state.workflow_runner.graph = RecoveryGraph()
         workflow_id = add_workflow_run(
             session_factory,
@@ -1214,6 +1231,7 @@ def test_workflow_recovery_skips_a_valid_lease(
             app_settings=workflow_test_settings(tmp_path),
         )
     ) as test_client:
+        authenticate_test_client(test_client)
         runner = test_client.app.state.workflow_runner
         runner.graph = RecordingGraph()
         workflow_id = add_workflow_run(
@@ -1259,6 +1277,7 @@ def test_concurrent_recovery_attempts_execute_workflow_once(
             app_settings=workflow_test_settings(tmp_path),
         )
     ) as test_client:
+        authenticate_test_client(test_client)
         runner = test_client.app.state.workflow_runner
         runner.graph = BlockingGraph()
         workflow_id = add_workflow_run(

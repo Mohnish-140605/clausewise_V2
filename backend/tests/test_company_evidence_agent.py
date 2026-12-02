@@ -152,7 +152,7 @@ def test_company_evidence_agent_preserves_exact_table_headers_for_each_turnover_
     assert "exact contiguous page excerpt" in provider.system_prompt
 
 
-def test_company_evidence_agent_rejects_reconstructed_noncontiguous_table_context() -> None:
+def test_company_evidence_agent_skips_reconstructed_noncontiguous_table_context() -> None:
     page_text = (
         "Financial year Annual turnover FY 2024–25 INR 75 lakh "
         "FY 2023–24 INR 68 lakh"
@@ -175,11 +175,10 @@ def test_company_evidence_agent_rejects_reconstructed_noncontiguous_table_contex
         )
     )
 
-    with pytest.raises(InvalidTenderInterpretation, match="cannot be verified"):
-        CompanyEvidenceAgent(provider).analyze(
-            [page_text],
-            source_document_id=uuid4(),
-        )
+    assert CompanyEvidenceAgent(provider).analyze(
+        [page_text],
+        source_document_id=uuid4(),
+    ) == []
 
 
 @pytest.mark.parametrize(
@@ -223,16 +222,15 @@ def test_company_evidence_agent_rejects_reconstructed_noncontiguous_table_contex
         },
     ],
 )
-def test_company_evidence_agent_rejects_unsupported_values_or_pages(
+def test_company_evidence_agent_skips_unsupported_values_or_pages(
     evidence: dict[str, object],
 ) -> None:
     provider = MockStructuredLLMProvider(json.dumps({"evidence": [evidence]}))
 
-    with pytest.raises(InvalidTenderInterpretation):
-        CompanyEvidenceAgent(provider).analyze(
-            ["Annual turnover was INR 75 lakh for FY 2024-25."],
-            source_document_id=uuid4(),
-        )
+    assert CompanyEvidenceAgent(provider).analyze(
+        ["Annual turnover was INR 75 lakh for FY 2024-25."],
+        source_document_id=uuid4(),
+    ) == []
 
 
 def test_company_evidence_agent_accepts_no_supported_information() -> None:
@@ -275,7 +273,7 @@ def test_company_evidence_agent_corrects_page_from_unique_exact_source_quote() -
     assert result[0].source_page == 1
 
 
-def test_company_evidence_agent_rejects_ambiguous_misreported_source_page() -> None:
+def test_company_evidence_agent_skips_ambiguous_misreported_source_page() -> None:
     quote = "Annual turnover was INR 75 lakh."
     provider = MockStructuredLLMProvider(
         json.dumps(
@@ -295,11 +293,78 @@ def test_company_evidence_agent_rejects_ambiguous_misreported_source_page() -> N
         )
     )
 
-    with pytest.raises(InvalidTenderInterpretation, match="cannot be verified"):
-        CompanyEvidenceAgent(provider).analyze(
-            [quote, quote],
-            source_document_id=uuid4(),
+    assert CompanyEvidenceAgent(provider).analyze(
+        [quote, quote],
+        source_document_id=uuid4(),
+    ) == []
+
+
+def test_company_evidence_agent_keeps_valid_items_when_an_item_is_invalid() -> None:
+    valid_quote = "Annual turnover was INR 75 lakh for FY 2024-25."
+    provider = MockStructuredLLMProvider(
+        json.dumps(
+            {
+                "evidence": [
+                    {
+                        "category": "financial",
+                        "extracted_value": "INR 75 lakh",
+                        "financial_year": None,
+                        "validity_period": None,
+                        "source_wording": valid_quote,
+                        "source_page": 1,
+                        "extraction_status": "explicit",
+                    },
+                    {
+                        "category": "experience",
+                        "extracted_value": "Ten years",
+                        "financial_year": None,
+                        "validity_period": None,
+                        "source_wording": "Ten years of experience.",
+                        "source_page": 1,
+                        "extraction_status": "explicit",
+                    },
+                ]
+            }
         )
+    )
+
+    results = CompanyEvidenceAgent(provider).analyze(
+        [valid_quote],
+        source_document_id=uuid4(),
+    )
+
+    assert len(results) == 1
+    assert results[0].source_wording == valid_quote
+
+
+def test_company_evidence_agent_corrects_page_with_repeated_text_outside_batch() -> None:
+    quote = "Annual turnover was INR 75 lakh for FY 2024-25."
+    provider = MockStructuredLLMProvider(
+        json.dumps(
+            {
+                "evidence": [
+                    {
+                        "category": "financial",
+                        "extracted_value": "INR 75 lakh",
+                        "financial_year": None,
+                        "validity_period": None,
+                        "source_wording": quote,
+                        "source_page": 30,
+                        "extraction_status": "explicit",
+                    }
+                ]
+            }
+        )
+    )
+    page_texts = [quote] + [f"Unrelated page {number}." for number in range(2, 30)]
+    page_texts += [quote] + [f"Unrelated page {number}." for number in range(31, 45)]
+
+    results = CompanyEvidenceAgent(provider).analyze(
+        page_texts,
+        source_document_id=uuid4(),
+    )
+
+    assert results[0].source_page == 1
 
 
 def test_company_evidence_agent_rejects_malformed_output() -> None:

@@ -4,7 +4,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_session
+from app.api.dependencies import get_session, require_company_reviewer
 from app.models.workflow import WorkflowEvent, WorkflowRun
 from app.schemas.workflow import WorkflowRunRead, WorkflowStart
 from app.services.workflows import WorkflowRunService
@@ -23,6 +23,7 @@ def start_workflow(
     background_tasks: BackgroundTasks,
     request: Request,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> WorkflowRunRead:
     run = WorkflowRunService(session, company_id, tender_id).start(data)
     session.commit()
@@ -69,6 +70,7 @@ def resume_workflow(
     background_tasks: BackgroundTasks,
     request: Request,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> WorkflowRunRead:
     service = WorkflowRunService(session, company_id, tender_id)
     run = service.request_resume(workflow_id)
@@ -94,6 +96,7 @@ def retry_workflow(
     background_tasks: BackgroundTasks,
     request: Request,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> WorkflowRunRead:
     service = WorkflowRunService(session, company_id, tender_id)
     run = service.request_retry(workflow_id)

@@ -1,13 +1,14 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
+    environment: Literal["development", "test", "production"] = "development"
     app_name: str = "ClauseWise API"
     api_v1_prefix: str = "/api/v1"
     database_url: str = "sqlite:///./clausewise.db"
@@ -22,6 +23,37 @@ class Settings(BaseSettings):
     workflow_checkpoint_db_path: Path = BACKEND_DIR / "var" / "workflow_checkpoints.sqlite"
     tender_upload_max_bytes: int = 25 * 1024 * 1024
     tender_pdf_max_pages: int = 500
+    auth_secret_key: str = "clausewise-local-dev-secret"
+    auth_session_ttl_hours: int = 24 * 7
+    auth_otp_ttl_minutes: int = 10
+    auth_expose_dev_otp: bool = True
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    google_redirect_uri: str = "http://127.0.0.1:8765/api/v1/auth/google/callback"
+    frontend_app_url: str = "http://127.0.0.1:5173"
+    auth_otp_resend_cooldown_seconds: int = Field(default=60, ge=1, le=3600)
+    auth_otp_max_requests_per_hour: int = Field(default=5, ge=1, le=50)
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_from_email: str | None = None
+    smtp_use_starttls: bool = True
+
+    @model_validator(mode="after")
+    def validate_production_auth(self):
+        if self.environment == "production":
+            if self.auth_expose_dev_otp:
+                raise ValueError("AUTH_EXPOSE_DEV_OTP must be false in production.")
+            if self.auth_secret_key == "clausewise-local-dev-secret" or len(self.auth_secret_key) < 32:
+                raise ValueError("AUTH_SECRET_KEY must be a unique secret of at least 32 characters in production.")
+            if not all((self.smtp_host, self.smtp_from_email)):
+                raise ValueError("SMTP_HOST and SMTP_FROM_EMAIL are required in production for email OTP delivery.")
+            if self.smtp_username and not self.smtp_password:
+                raise ValueError("SMTP_PASSWORD is required when SMTP_USERNAME is set.")
+            if any(origin.startswith("http://") and "localhost" not in origin and "127.0.0.1" not in origin for origin in self.cors_origins):
+                raise ValueError("Production CORS origins must use HTTPS.")
+        return self
 
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",

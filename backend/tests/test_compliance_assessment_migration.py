@@ -26,6 +26,13 @@ def test_sqlite_migration_preserves_compliance_assessment_items(
     monkeypatch.setattr(settings, "database_url", database_url)
     engine = create_database_engine(database_url)
     Base.metadata.create_all(engine)
+    Base.metadata.drop_all(
+        engine,
+        tables=[
+            Base.metadata.tables[name]
+            for name in ("auth_sessions", "company_memberships", "auth_challenges", "users")
+        ],
+    )
 
     company_id = uuid4()
     tender_id = uuid4()
@@ -117,7 +124,7 @@ def test_sqlite_migration_preserves_compliance_assessment_items(
         assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
         assert connection.exec_driver_sql(
             "SELECT version_num FROM alembic_version"
-        ).scalar_one() == "6a3d8f1b9c42"
+        ).scalar_one() == "9c4f1e2a7b11"
 
     with Session(migrated_engine) as session:
         assessment = session.get(ComplianceAssessment, assessment_id)

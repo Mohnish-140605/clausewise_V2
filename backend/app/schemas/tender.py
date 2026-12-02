@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from app.schemas.progress import ProcessingProgress
+
 TenderTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=250)]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=250)]
 
@@ -66,6 +68,7 @@ class TenderDocumentRead(BaseModel):
     page_count: int | None
     current_job_id: UUID | None
     job_status: str | None = None
+    progress: ProcessingProgress | None = None
     latest_analysis: TenderAnalysisRunRead | None = None
     created_at: datetime
 

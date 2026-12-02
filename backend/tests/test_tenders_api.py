@@ -4,6 +4,7 @@ from uuid import UUID
 
 import fitz
 from fastapi.testclient import TestClient
+from tests.conftest import authenticate_test_client
 from pydantic import BaseModel
 from sqlalchemy import select
 
@@ -352,6 +353,7 @@ def test_llm_analysis_binds_source_and_retry_updates_without_duplicate_requireme
         tender_analysis_agent=LLMTenderAnalysisAgent(FixedProvider()),
     )
     with TestClient(app) as llm_client:
+        authenticate_test_client(llm_client)
         company_id, tender_id = create_company_and_tender(llm_client)
         uploaded = upload_pdf(
             llm_client,
@@ -470,6 +472,7 @@ def test_realistic_llm_requirements_persist_pending_with_exact_source_references
         tender_analysis_agent=LLMTenderAnalysisAgent(FixedProvider()),
     )
     with TestClient(app) as llm_client:
+        authenticate_test_client(llm_client)
         company_id, tender_id = create_company_and_tender(llm_client)
         page_text = "Original tender document.\n" + "\n".join(wording_by_category.values())
         uploaded = upload_pdf(
@@ -553,6 +556,7 @@ def test_completed_original_without_candidates_can_be_reanalyzed(
         tender_analysis_agent=LLMTenderAnalysisAgent(SequenceProvider()),
     )
     with TestClient(app) as llm_client:
+        authenticate_test_client(llm_client)
         company_id, tender_id = create_company_and_tender(llm_client)
         uploaded = upload_pdf(
             llm_client,
@@ -615,6 +619,7 @@ def test_empty_llm_output_with_possible_requirement_is_only_a_warning(
         tender_analysis_agent=LLMTenderAnalysisAgent(EmptyProvider()),
     )
     with TestClient(app) as client:
+        authenticate_test_client(client)
         company_id, tender_id = create_company_and_tender(client)
         uploaded = upload_pdf(
             client,
@@ -677,6 +682,7 @@ def test_empty_result_requires_explicit_human_confirmation(
         tender_analysis_agent=LLMTenderAnalysisAgent(EmptyProvider()),
     )
     with TestClient(app) as client:
+        authenticate_test_client(client)
         company_id, tender_id = create_company_and_tender(client)
         uploaded = upload_pdf(
             client,
@@ -741,6 +747,7 @@ def test_invalid_llm_output_fails_analysis_without_persisting_requirements(
         tender_analysis_agent=LLMTenderAnalysisAgent(HallucinatingProvider()),
     )
     with TestClient(app) as llm_client:
+        authenticate_test_client(llm_client)
         company_id, tender_id = create_company_and_tender(llm_client)
         uploaded = upload_pdf(
             llm_client,

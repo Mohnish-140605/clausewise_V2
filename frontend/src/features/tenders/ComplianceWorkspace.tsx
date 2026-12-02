@@ -243,129 +243,231 @@ export default function ComplianceWorkspace({
   }
 
   return (
-    <section className="compliance-workspace" aria-labelledby="compliance-title">
-      <div className="corrigendum-heading">
-        <div>
-          <h3 id="compliance-title">Compliance assessment</h3>
+    <section className="cw-compliance" aria-labelledby="compliance-title">
+      {/* Header */}
+      <header className="cw-compliance-header">
+        <div className="cw-compliance-header-text">
+          <span className="cw-compliance-eyebrow">Compliance Engine</span>
+          <h3 id="compliance-title">Tender Compliance Assessment</h3>
           <p>
             The coordinated workflow processes tender documents, pauses for human review, and
             assesses only approved requirements and evidence.
           </p>
         </div>
-      </div>
-      {error && <p className="form-message form-error" role="alert">{error}</p>}
+        <div className="cw-compliance-header-actions">
+          <button
+            className="cw-btn cw-btn-primary"
+            type="button"
+            disabled={isRunning || isLoading || hasActiveWorkflow}
+            onClick={() => void handleRunAssessment()}
+          >
+            {isRunning ? (
+              <>
+                <span className="cw-spinner" /> Assessing…
+              </>
+            ) : (
+              <>
+                <span className="material-symbols-outlined">play_arrow</span>
+                Run Assessment
+              </>
+            )}
+          </button>
+        </div>
+      </header>
 
-      <div className="workflow-panel">
-        <h4>Tender-to-compliance workflow</h4>
-        <p>Select the company documents to process. Uploaded corrigenda are handled in sequence.</p>
+      {error && (
+        <div className="cw-alert cw-alert-error" role="alert">
+          <span className="material-symbols-outlined">error</span>
+          {error}
+        </div>
+      )}
+
+      {/* Workflow Panel */}
+      <div className="cw-workflow-card">
+        <div className="cw-workflow-card-header">
+          <div className="cw-workflow-card-title">
+            <span className="cw-workflow-icon">
+              <span className="material-symbols-outlined">account_tree</span>
+            </span>
+            <div>
+              <h4>Tender-to-Compliance Workflow</h4>
+              <p>Select company documents to process. Uploaded corrigenda are handled in sequence.</p>
+            </div>
+          </div>
+          {latestWorkflow && (
+            <span className={`cw-status-badge cw-status-${latestWorkflow.status}`}>
+              {WORKFLOW_STATUS_LABELS[latestWorkflow.status]}
+            </span>
+          )}
+        </div>
+
         {!isLoading && tenderDocuments && !hasOriginalTender && (
-          <div className="workflow-prerequisite" role="status">
-            <p>Upload an original tender PDF before starting this workflow.</p>
+          <div className="cw-prerequisite" role="status">
+            <span className="material-symbols-outlined">warning</span>
+            <div>
+              <strong>Original tender required</strong>
+              <p>Upload an original tender PDF before starting this workflow.</p>
+            </div>
             {onNavigateToTenderUpload && (
               <button
-                className="button button-secondary"
+                className="cw-btn cw-btn-secondary"
                 type="button"
                 onClick={onNavigateToTenderUpload}
               >
-                Open this tender to upload its original PDF
+                Open Tender Upload
               </button>
             )}
           </div>
         )}
+
         {companyDocuments.length === 0 ? (
-          <p className="empty-state">Upload company documents in the company workspace to include evidence.</p>
+          <div className="cw-empty-state">
+            <span className="material-symbols-outlined">folder_open</span>
+            <p>Upload company documents in the company workspace to include evidence.</p>
+          </div>
         ) : (
-          <fieldset className="workflow-document-list" disabled={hasActiveWorkflow || isLoading}>
-            <legend>Company evidence documents</legend>
+          <fieldset className="cw-document-grid" disabled={hasActiveWorkflow || isLoading}>
+            <legend>Company Evidence Documents</legend>
             {companyDocuments.map((document) => (
-              <label key={document.id} className="workflow-document-option">
+              <label
+                key={document.id}
+                className={`cw-document-option ${selectedDocumentIds.includes(document.id) ? "is-selected" : ""}`}
+              >
                 <input
                   type="checkbox"
                   checked={selectedDocumentIds.includes(document.id)}
                   onChange={() => toggleDocument(document.id)}
                 />
-                <span>{document.original_filename}</span>
-                <span className={`review-status review-status-${document.extraction_status}`}>
-                  {document.extraction_status.replaceAll("_", " ")}
-                </span>
+                <div className="cw-document-option-content">
+                  <span className="cw-document-name">{document.original_filename}</span>
+                  <span className={`cw-status-badge cw-status-${document.extraction_status}`}>
+                    {document.extraction_status.replaceAll("_", " ")}
+                  </span>
+                </div>
               </label>
             ))}
           </fieldset>
         )}
-        <button
-          className="button button-primary"
-          type="button"
-          disabled={isStartingWorkflow || isLoading || hasActiveWorkflow || !hasOriginalTender}
-          onClick={() => void handleStartWorkflow()}
-        >
-          {isStartingWorkflow ? "Starting…" : "Start tender-to-compliance workflow"}
-        </button>
+
+        <div className="cw-workflow-actions">
+          <button
+            className="cw-btn cw-btn-primary"
+            type="button"
+            disabled={isStartingWorkflow || isLoading || hasActiveWorkflow || !hasOriginalTender}
+            onClick={() => void handleStartWorkflow()}
+          >
+            {isStartingWorkflow ? (
+              <>
+                <span className="cw-spinner" /> Starting…
+              </>
+            ) : (
+              <>
+                <span className="material-symbols-outlined">bolt</span>
+                Start Workflow
+              </>
+            )}
+          </button>
+          {hasActiveWorkflow && (
+            <span className="cw-workflow-hint">
+              <span className="cw-live-dot" /> Workflow in progress
+            </span>
+          )}
+        </div>
 
         {latestWorkflow && (
-          <div className="workflow-status" aria-live="polite">
-            <div className="requirement-card-heading">
-              <strong>Workflow {WORKFLOW_STATUS_LABELS[latestWorkflow.status]}</strong>
-              <span className={`review-status review-status-${latestWorkflow.status}`}>
-                {WORKFLOW_STATUS_LABELS[latestWorkflow.status]}
-              </span>
-            </div>
-            <p>
-              Current stage:{" "}
-              {WORKFLOW_STAGE_LABELS[latestWorkflow.current_stage] ??
-                latestWorkflow.current_stage.replaceAll("_", " ")}
-            </p>
-            {latestWorkflow.completed_stages.length > 0 && (
-              <p>Completed: {latestWorkflow.completed_stages.join(", ").replaceAll("_", " ")}</p>
-            )}
-            {latestWorkflow.waiting_for === "requirement_review" && (
-              <p>Review and approve or reject extracted tender requirements in the tender workspace.</p>
-            )}
-            {latestWorkflow.waiting_for === "corrigendum_review" && (
-              <p>Review detected corrigendum changes in the corrigendum workspace.</p>
-            )}
-            {latestWorkflow.waiting_for === "confirm_no_changes" && (
-              <p>Confirm that this corrigendum contains no supported changes in the corrigendum workspace.</p>
-            )}
-            {latestWorkflow.waiting_for === "evidence_review" && (
-              <p>Review extracted company evidence in the company workspace.</p>
-            )}
-            {latestWorkflow.waiting_for === "document_processing" && (
-              <p>Document processing is running. This workflow will resume automatically when it finishes.</p>
-            )}
-            {latestWorkflow.status === "failed" && (
-              <>
-                <p className="form-message form-error" role="alert">
-                  {latestWorkflow.error_message ?? "The workflow failed."}
+          <div className="cw-workflow-status" aria-live="polite">
+            <div className="cw-workflow-status-header">
+              <div>
+                <strong>Current Stage</strong>
+                <p>
+                  {WORKFLOW_STAGE_LABELS[latestWorkflow.current_stage] ??
+                    latestWorkflow.current_stage.replaceAll("_", " ")}
                 </p>
+              </div>
+              {latestWorkflow.completed_stages.length > 0 && (
+                <div className="cw-workflow-progress">
+                  <span className="cw-progress-label">Progress</span>
+                  <div className="cw-progress-bar">
+                    <div
+                      className="cw-progress-fill"
+                      style={{
+                        width: `${Math.round(
+                          (latestWorkflow.completed_stages.length /
+                            (latestWorkflow.completed_stages.length + 1)) * 100,
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {latestWorkflow.waiting_for && (
+              <div className="cw-waiting-banner">
+                <span className="material-symbols-outlined">pause_circle</span>
+                <div>
+                  {latestWorkflow.waiting_for === "requirement_review" && (
+                    <p>Review and approve or reject extracted tender requirements in the tender workspace.</p>
+                  )}
+                  {latestWorkflow.waiting_for === "corrigendum_review" && (
+                    <p>Review detected corrigendum changes in the corrigendum workspace.</p>
+                  )}
+                  {latestWorkflow.waiting_for === "confirm_no_changes" && (
+                    <p>Confirm that this corrigendum contains no supported changes in the corrigendum workspace.</p>
+                  )}
+                  {latestWorkflow.waiting_for === "evidence_review" && (
+                    <p>Review extracted company evidence in the company workspace.</p>
+                  )}
+                  {latestWorkflow.waiting_for === "document_processing" && (
+                    <p>Document processing is running. This workflow will resume automatically when it finishes.</p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {latestWorkflow.status === "failed" && (
+              <div className="cw-alert cw-alert-error">
+                <span className="material-symbols-outlined">error</span>
+                <div>
+                  <strong>Workflow Failed</strong>
+                  <p>{latestWorkflow.error_message ?? "The workflow failed."}</p>
+                </div>
                 <button
-                  className="button button-secondary"
+                  className="cw-btn cw-btn-secondary"
                   type="button"
                   disabled={workflowActionId === latestWorkflow.id}
                   onClick={() => void handleWorkflowAction(latestWorkflow, "retry")}
                 >
-                  {workflowActionId === latestWorkflow.id ? "Retrying…" : "Retry workflow"}
+                  {workflowActionId === latestWorkflow.id ? "Retrying…" : "Retry"}
                 </button>
-              </>
+              </div>
             )}
+
             {latestWorkflow.status === "waiting_for_review" && (
               <button
-                className="button button-secondary"
+                className="cw-btn cw-btn-secondary"
                 type="button"
                 disabled={workflowActionId === latestWorkflow.id}
                 onClick={() => void handleWorkflowAction(latestWorkflow, "resume")}
               >
-                {workflowActionId === latestWorkflow.id ? "Resuming…" : "Resume after review"}
+                {workflowActionId === latestWorkflow.id ? "Resuming…" : "Resume After Review"}
               </button>
             )}
+
             {latestWorkflow.status === "completed" && latestWorkflow.assessment_id && (
-              <p>Final assessment: {latestWorkflow.assessment_id}</p>
+              <div className="cw-success-banner">
+                <span className="material-symbols-outlined">check_circle</span>
+                <p>Final assessment: {latestWorkflow.assessment_id}</p>
+              </div>
             )}
-            <section className="workflow-event-history" aria-labelledby="workflow-events-title">
-              <h5 id="workflow-events-title">Workflow activity</h5>
+
+            {/* Event Timeline */}
+            <div className="cw-event-timeline">
+              <h5>Workflow Activity</h5>
               {latestWorkflow.events.length === 0 ? (
-                <p className="empty-state">No workflow events have been recorded yet.</p>
+                <p className="cw-empty-state">No workflow events have been recorded yet.</p>
               ) : (
-                <ol className="workflow-event-list" aria-label="Workflow event history">
+                <ol className="cw-event-list" aria-label="Workflow event history">
                   {chronologicalWorkflowEvents(latestWorkflow.events).map((event) => {
                     const outcome = workflowEventOutcome(event);
                     const outcomeLabel =
@@ -374,124 +476,166 @@ export default function ComplianceWorkspace({
                         : outcome === "failed"
                           ? "Failed"
                           : "Pending";
-                    const statusClass = outcome === "success" ? "completed" : outcome;
                     return (
                       <li
-                        className={`workflow-event-item workflow-event-${outcome}`}
+                        className={`cw-event-item cw-event-${outcome}`}
                         key={event.id}
                       >
-                        <div className="workflow-event-heading">
-                          <strong>{describeWorkflowEvent(event)}</strong>
-                          <span className={`review-status review-status-${statusClass}`}>
-                            {outcomeLabel}
-                          </span>
+                        <div className="cw-event-dot" />
+                        <div className="cw-event-content">
+                          <div className="cw-event-heading">
+                            <strong>{describeWorkflowEvent(event)}</strong>
+                            <span className={`cw-status-badge cw-status-${outcome === "success" ? "completed" : outcome}`}>
+                              {outcomeLabel}
+                            </span>
+                          </div>
+                          <time dateTime={event.created_at}>
+                            {formatWorkflowEventTime(event.created_at)}
+                          </time>
                         </div>
-                        <time dateTime={event.created_at}>
-                          {formatWorkflowEventTime(event.created_at)}
-                        </time>
                       </li>
                     );
                   })}
                 </ol>
               )}
-            </section>
+            </div>
           </div>
         )}
       </div>
 
-      <div className="corrigendum-heading">
-        <h4>Assessment history</h4>
-        <button
-          className="button button-secondary"
-          type="button"
-          disabled={isRunning || isLoading || hasActiveWorkflow}
-          onClick={() => void handleRunAssessment()}
-        >
-          {isRunning ? "Assessing…" : "Run assessment directly"}
-        </button>
-      </div>
-      <div className="assessment-history">
+      {/* Assessment History */}
+      <div className="cw-assessment-section">
+        <div className="cw-section-header">
+          <h4>Assessment History</h4>
+          <span className="cw-section-count">{assessments.length} assessments</span>
+        </div>
         {isLoading ? (
-          <p role="status">Loading assessment history…</p>
+          <div className="cw-loading">
+            <span className="cw-spinner" /> Loading assessment history…
+          </div>
         ) : assessments.length === 0 ? (
-          <p className="empty-state">No assessments have been run for this tender.</p>
+          <div className="cw-empty-state">
+            <span className="material-symbols-outlined">history</span>
+            <p>No assessments have been run for this tender.</p>
+          </div>
         ) : (
-          <ul className="assessment-history-list">
+          <div className="cw-assessment-grid">
             {assessments.map((assessment) => (
-              <li key={assessment.id}>
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  aria-pressed={selectedAssessment?.id === assessment.id}
-                  onClick={() => void handleSelectAssessment(assessment)}
-                >
-                  {OUTCOME_LABELS[assessment.outcome]} ·{" "}
-                  {new Date(assessment.created_at).toLocaleString()} ·{" "}
-                  {assessment.result_count} requirements
-                </button>
-              </li>
+              <button
+                key={assessment.id}
+                type="button"
+                className={`cw-assessment-card ${selectedAssessment?.id === assessment.id ? "is-selected" : ""}`}
+                aria-pressed={selectedAssessment?.id === assessment.id}
+                onClick={() => void handleSelectAssessment(assessment)}
+              >
+                <div className="cw-assessment-card-header">
+                  <span className={`cw-outcome-badge cw-outcome-${assessment.outcome}`}>
+                    {OUTCOME_LABELS[assessment.outcome]}
+                  </span>
+                  <span className="cw-assessment-date">
+                    {new Date(assessment.created_at).toLocaleDateString()}
+                  </span>
+                </div>
+                <div className="cw-assessment-card-body">
+                  <strong>{assessment.result_count} requirements</strong>
+                  <span>{new Date(assessment.created_at).toLocaleTimeString()}</span>
+                </div>
+              </button>
             ))}
-          </ul>
+          </div>
         )}
       </div>
 
+      {/* Assessment Results */}
       {selectedAssessment && (
-        <div className="assessment-results">
-          <h4>
-            Result: {OUTCOME_LABELS[selectedAssessment.outcome]}
-          </h4>
-          <p>
-            {selectedAssessment.result_count} requirement
-            {selectedAssessment.result_count === 1 ? "" : "s"} assessed. This result is saved as a
-            new history entry and does not replace earlier assessments.
-          </p>
-          <ul className="requirement-list">
+        <div className="cw-assessment-results">
+          <div className="cw-results-header">
+            <div>
+              <h4>Audit Report</h4>
+              <p>
+                {selectedAssessment.result_count} requirement
+                {selectedAssessment.result_count === 1 ? "" : "s"} assessed. This result is saved as a
+                new history entry and does not replace earlier assessments.
+              </p>
+            </div>
+            <button className="cw-btn cw-btn-secondary" type="button" onClick={() => window.print()}>
+              <span className="material-symbols-outlined">print</span>
+              Print / PDF
+            </button>
+          </div>
+
+          <div className={`cw-result-summary cw-result-${selectedAssessment.outcome}`}>
+            <span className="cw-result-summary-label">Overall Result</span>
+            <strong>{OUTCOME_LABELS[selectedAssessment.outcome]}</strong>
+          </div>
+
+          <div className="cw-results-list">
             {selectedAssessment.results.map((result) => (
-              <li className="requirement-card" key={result.id}>
-                <div className="requirement-card-heading">
-                  <span>{result.category.replaceAll("_", " ")}</span>
-                  <span className={`review-status review-status-${result.outcome}`} role="status">
+              <article className="cw-result-card" key={result.id}>
+                <header className="cw-result-card-header">
+                  <div className="cw-result-card-meta">
+                    <span className="cw-result-category">
+                      {result.category.replaceAll("_", " ")}
+                    </span>
+                    <span className="cw-result-source">
+                      {result.requirement_source_document} · Page {result.requirement_source_page}
+                    </span>
+                  </div>
+                  <span className={`cw-outcome-badge cw-outcome-${result.outcome}`}>
                     {OUTCOME_LABELS[result.outcome]}
                   </span>
+                </header>
+
+                <div className="cw-result-section">
+                  <h5>Requirement</h5>
+                  <blockquote>{result.requirement_wording}</blockquote>
+                  <p className="cw-source-quote">{result.requirement_source_wording}</p>
                 </div>
-                <blockquote>{result.requirement_wording}</blockquote>
-                <p className="source-reference">
-                  Requirement source: {result.requirement_source_document} · Page{" "}
-                  {result.requirement_source_page}
-                </p>
-                <blockquote>
-                  <strong>Cited source wording:</strong> {result.requirement_source_wording}
-                </blockquote>
+
                 {result.source_support_status === "insufficient" && (
-                  <p className="form-message form-error" role="alert">
-                    This approved requirement is not fully supported by its cited source. The
-                    assessment did not compare company evidence for this requirement.
-                  </p>
+                  <div className="cw-alert cw-alert-warning" role="alert">
+                    <span className="material-symbols-outlined">warning</span>
+                    <p>
+                      This approved requirement is not fully supported by its cited source. The
+                      assessment did not compare company evidence for this requirement.
+                    </p>
+                  </div>
                 )}
-                <p><strong>Comparison:</strong> {result.comparison}</p>
-                <p><strong>Reasoning:</strong> {result.explanation}</p>
-                <div>
-                  <strong>Approved company evidence considered</strong>
+
+                <div className="cw-result-section">
+                  <h5>Comparison</h5>
+                  <p>{result.comparison}</p>
+                </div>
+
+                <div className="cw-result-section">
+                  <h5>Reasoning</h5>
+                  <p>{result.explanation}</p>
+                </div>
+
+                <div className="cw-result-section">
+                  <h5>Approved Company Evidence</h5>
                   {result.evidence_considered.length === 0 ? (
-                    <p className="workspace-note">No company evidence was used.</p>
+                    <p className="cw-empty-state">No company evidence was used.</p>
                   ) : (
-                    <ul>
+                    <div className="cw-evidence-list">
                       {result.evidence_considered.map((evidence) => (
-                        <li key={evidence.evidence_id}>
-                          <p>{evidence.value}</p>
-                          <p className="source-reference">
-                            {evidence.source_document} · Page {evidence.source_page}
-                            {evidence.financial_year ? ` · ${evidence.financial_year}` : ""}
-                          </p>
+                        <div className="cw-evidence-item" key={evidence.evidence_id}>
+                          <div className="cw-evidence-header">
+                            <strong>{evidence.value}</strong>
+                            <span className="cw-evidence-source">
+                              {evidence.source_document} · Page {evidence.source_page}
+                              {evidence.financial_year ? ` · ${evidence.financial_year}` : ""}
+                            </span>
+                          </div>
                           <blockquote>{evidence.source_wording}</blockquote>
-                        </li>
+                        </div>
                       ))}
-                    </ul>
+                    </div>
                   )}
                 </div>
-              </li>
+              </article>
             ))}
-          </ul>
+          </div>
         </div>
       )}
     </section>

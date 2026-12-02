@@ -201,7 +201,7 @@ def test_ollama_content_still_uses_existing_pydantic_response_validation() -> No
     )
     provider = OllamaStructuredLLMProvider()
     with patch("app.agents.ollama_provider.urlopen", return_value=response):
-        with pytest.raises(ValueError, match="required tender interpretation schema"):
+        with pytest.raises(ValueError, match="not valid JSON"):
             LLMTenderAnalysisAgent(provider).analyze(
                 ["minimum turnover of INR 50 lakh"],
                 source_document_id=uuid4(),

@@ -2,12 +2,12 @@ import hashlib
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Request, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Request, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_session
+from app.api.dependencies import get_session, require_company_reviewer
 from app.core.config import settings
 from app.core.errors import ApplicationError
 from app.agents.corrigendum_analysis import source_text_supports_requirement
@@ -16,6 +16,7 @@ from app.documents.uploads import read_validated_pdf, safe_display_filename
 from app.models.job import Job
 from app.models.tender import TenderDocument, TenderRequirement, TenderRequirementChange
 from app.repositories.tenders import TenderRepository
+from app.services.progress import build_document_progress, cancel_document_job
 from app.schemas.tender import (
     TenderAnalysisRunRead,
     TenderCreate,
@@ -67,6 +68,7 @@ def create_tender(
     company_id: UUID,
     data: TenderCreate,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> TenderRead:
     tender = TenderService(session, company_id).create_tender(data)
     session.commit()
@@ -89,6 +91,7 @@ def update_tender(
     tender_id: UUID,
     data: TenderUpdate,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> TenderRead:
     tender = TenderService(session, company_id).update_tender(tender_id, data)
     session.commit()
@@ -123,6 +126,7 @@ async def upload_original_tender(
     request: Request,
     file: UploadFile = File(...),
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> TenderDocumentRead:
     service = TenderService(session, company_id)
     service.get_tender(tender_id)
@@ -234,6 +238,7 @@ async def upload_corrigendum(
     request: Request,
     file: UploadFile = File(...),
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> TenderDocumentRead:
     TenderService(session, company_id).get_tender(tender_id)
     repository = TenderRepository(session, company_id)
@@ -335,6 +340,7 @@ def retry_corrigendum_analysis(
     background_tasks: BackgroundTasks,
     request: Request,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> TenderDocumentRead:
     repository = TenderRepository(session, company_id)
     document = repository.get_document(tender_id, document_id)
@@ -420,6 +426,7 @@ def confirm_no_original_requirements(
     document_id: UUID,
     data: TenderNoRequirementsConfirmation,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> TenderDocumentRead:
     TenderService(session, company_id).get_tender(tender_id)
     repository = TenderRepository(session, company_id)
@@ -506,6 +513,7 @@ def edit_corrigendum_change(
     change_id: UUID,
     data: TenderRequirementChangeEdit,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> TenderRequirementChangeRead:
     TenderService(session, company_id).get_tender(tender_id)
     service = CorrigendumReviewService(session, company_id)
@@ -531,6 +539,7 @@ def create_corrigendum_change_correction(
     change_id: UUID,
     data: TenderRequirementCorrectionCreate,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> TenderRequirementChangeRead:
     TenderService(session, company_id).get_tender(tender_id)
     repository = TenderRepository(session, company_id)
@@ -583,6 +592,7 @@ def review_corrigendum_change(
     background_tasks: BackgroundTasks,
     request: Request,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> TenderRequirementChangeRead:
     TenderService(session, company_id).get_tender(tender_id)
     service = CorrigendumReviewService(session, company_id)
@@ -617,6 +627,7 @@ def confirm_corrigendum_no_changes(
     background_tasks: BackgroundTasks,
     request: Request,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> TenderDocumentRead:
     TenderService(session, company_id).get_tender(tender_id)
     CorrigendumReviewService(session, company_id).confirm_no_changes(
@@ -708,6 +719,45 @@ def list_latest_requirements(
     ]
 
 
+@router.delete("/{tender_id}/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+def cancel_tender_document(
+    company_id: UUID,
+    tender_id: UUID,
+    document_id: UUID,
+    session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
+) -> Response:
+    repository = TenderRepository(session, company_id)
+    document = repository.get_document(tender_id, document_id)
+    if document is None:
+        raise ApplicationError(
+            404,
+            "tender_document_not_found",
+            "Not found",
+            "Tender document not found.",
+        )
+    if document.extraction_status in ("pending", "processing"):
+        cancel_document_job(
+            session,
+            document=document,
+            latest_run=repository.latest_analysis(document.id),
+        )
+    storage_key = document.storage_key
+    session.delete(document)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise ApplicationError(
+            409,
+            "tender_document_in_use",
+            "Document cannot be deleted",
+            "This document is referenced by approved tender or corrigendum history and cannot be deleted.",
+        ) from exc
+    TenderDocumentStorage(settings.tender_document_storage_dir).delete(storage_key)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post(
     "/{tender_id}/documents/{document_id}/retry",
     response_model=TenderDocumentRead,
@@ -720,6 +770,7 @@ def retry_tender_analysis(
     background_tasks: BackgroundTasks,
     request: Request,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> TenderDocumentRead:
     repository = TenderRepository(session, company_id)
     document = repository.get_document(tender_id, document_id)
@@ -835,6 +886,7 @@ def edit_tender_requirement(
     requirement_id: UUID,
     data: TenderRequirementEdit,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> TenderRequirementRead:
     service = TenderService(session, company_id)
     service.get_tender(tender_id)
@@ -865,6 +917,7 @@ def review_tender_requirement(
     background_tasks: BackgroundTasks,
     request: Request,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> TenderRequirementRead:
     service = TenderService(session, company_id)
     service.get_tender(tender_id)
@@ -924,6 +977,9 @@ def _document_response(
     return response.model_copy(
         update={
             "job_status": job.status if job else None,
+            "progress": build_document_progress(
+                document.extraction_status, job, document.page_count
+            ),
             "latest_analysis": (
                 TenderAnalysisRunRead.model_validate(analysis) if analysis else None
             ),

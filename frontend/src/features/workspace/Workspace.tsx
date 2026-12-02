@@ -1,31 +1,65 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
-import { createCompany, listCompanies } from "../../api/companies";
+import { getMe, logout } from "../../api/auth";
+import type { AuthMeResponse } from "../../api/auth";
+import { clearAuthToken } from "../../api/client";
+import { createCompany, listCompanies, updateCompany } from "../../api/companies";
 import type { Company } from "../../api/companies";
-import CompanyDashboard from "./CompanyDashboard";
-import CompanyEvidenceWorkspace from "./CompanyEvidenceWorkspace";
-import AgentMonitoringPage from "./AgentMonitoringPage";
-import type { AgentId, MonitoringPage } from "./AgentMonitoringPage";
+import ClauseWiseLogo from "../../components/ClauseWiseLogo";
 import CorrigendumAnalysisWorkspace from "../tenders/CorrigendumAnalysisWorkspace";
 import TenderWorkspace from "../tenders/TenderWorkspace";
+import AgentActivityDrawer from "./AgentActivityDrawer";
+import AgentMonitoringPage from "./AgentMonitoringPage";
+import type { MonitoringPage } from "./AgentMonitoringPage";
+import CompanyDashboard from "./CompanyDashboard";
+import CompanyEvidenceWorkspace from "./CompanyEvidenceWorkspace";
+import ProjectFlowPage from "./ProjectFlowPage";
+import TeamDialog from "./TeamDialog";
 
 type LoadState = "loading" | "ready" | "error";
-type WorkspacePage = "dashboard" | "evidence" | "tenders" | "corrigendum" | MonitoringPage;
+type WorkspacePage =
+  | "dashboard"
+  | "evidence"
+  | "tenders"
+  | "corrigendum"
+  | "project-flow"
+  | "company-profile"
+  | MonitoringPage;
 
-const navigationItems: { id: WorkspacePage; label: string }[] = [
-  { id: "dashboard", label: "Dashboard" },
-  { id: "evidence", label: "Company Evidence" },
-  { id: "tenders", label: "Company Tenders" },
-  { id: "corrigendum", label: "Corrigendum Analysis" },
+interface WorkspaceProps {
+  auth?: AuthMeResponse;
+  onAuthChanged?: (auth: AuthMeResponse | null) => void;
+}
+
+const mainNavigationItems: { id: WorkspacePage; label: string; icon: string }[] = [
+  { id: "dashboard", label: "Dashboard", icon: "dashboard" },
+  { id: "project-flow", label: "How to Use · Flow", icon: "route" },
+  { id: "evidence", label: "Company Evidence", icon: "folder_shared" },
+  { id: "tenders", label: "Company Tenders", icon: "description" },
+  { id: "corrigendum", label: "Corrigendum Analysis", icon: "compare_arrows" },
 ];
 
-const agentNavigationItems: { id: AgentId; label: string }[] = [
-  { id: "company-evidence", label: "Company Evidence Agent" },
-  { id: "tender-analysis", label: "Tender Analysis Agent" },
-  { id: "corrigendum-analysis", label: "Corrigendum Analysis Agent" },
-  { id: "compliance", label: "Compliance Assessment Engine" },
+const aiNavigationItems: { id: MonitoringPage; label: string; icon: string }[] = [
+  { id: "company-evidence", label: "Company Evidence Agent", icon: "fact_check" },
+  { id: "tender-analysis", label: "Tender Analysis Agent", icon: "document_scanner" },
+  { id: "corrigendum-analysis", label: "Corrigendum Agent", icon: "difference" },
+  { id: "compliance", label: "Compliance Engine", icon: "rule" },
 ];
+
+const pageTitles: Record<WorkspacePage, string> = {
+  dashboard: "Dashboard",
+  "project-flow": "How to Use · Project Flow",
+  evidence: "Company Evidence",
+  tenders: "Company Tenders",
+  corrigendum: "Corrigendum Analysis",
+  "company-evidence": "Company Evidence Agent",
+  "tender-analysis": "Tender Analysis Agent",
+  "corrigendum-analysis": "Corrigendum Agent",
+  compliance: "Compliance Engine",
+  "workflow-activity": "Workflow Activity",
+  "company-profile": "Company Profile",
+};
 
 function isMonitoringPage(page: WorkspacePage): page is MonitoringPage {
   return (
@@ -37,19 +71,41 @@ function isMonitoringPage(page: WorkspacePage): page is MonitoringPage {
   );
 }
 
-export default function Workspace() {
+function initialsOf(name: string | undefined): string {
+  if (!name) return "CW";
+  const parts = name.trim().split(/\s+/);
+  return parts
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
+export default function Workspace({
+  auth,
+  onAuthChanged = () => undefined,
+}: WorkspaceProps) {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState("");
   const [companyName, setCompanyName] = useState("");
   const [industry, setIndustry] = useState("");
+  const [website, setWebsite] = useState("");
+  const [registrationNumber, setRegistrationNumber] = useState("");
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isCompanySwitcherOpen, setIsCompanySwitcherOpen] = useState(false);
+  const [isAgentDrawerOpen, setIsAgentDrawerOpen] = useState(false);
+  const [isTeamDialogOpen, setIsTeamDialogOpen] = useState(false);
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
   const [success, setSuccess] = useState("");
   const [activePage, setActivePage] = useState<WorkspacePage>("dashboard");
   const [tenderToOpenId, setTenderToOpenId] = useState<string | null>(null);
+  const [tenderInitialStep, setTenderInitialStep] = useState(1);
+  const [activityCounts, setActivityCounts] = useState({ paused: 0, failed: 0, active: 0 });
 
   async function loadCompanies() {
     setLoadState("loading");
@@ -60,7 +116,9 @@ export default function Workspace() {
       setSelectedCompanyId((current) =>
         loaded.some((company) => company.id === current)
           ? current
-          : (loaded[0]?.id ?? ""),
+          : (loaded.find((company) => company.id === auth?.memberships[0]?.company_id)?.id ??
+            loaded[0]?.id ??
+            ""),
       );
       setLoadState("ready");
     } catch (reason) {
@@ -71,7 +129,17 @@ export default function Workspace() {
 
   useEffect(() => {
     void loadCompanies();
-  }, []);
+  }, [auth?.memberships]);
+
+  async function handleSignOut() {
+    try {
+      await logout();
+    } catch {
+      // Local sign out still clears the session.
+    }
+    clearAuthToken();
+    onAuthChanged(null);
+  }
 
   async function handleCreateCompany(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -91,7 +159,12 @@ export default function Workspace() {
       setIndustry("");
       setActivePage("dashboard");
       setIsCreateDialogOpen(false);
-      setSuccess(`${company.name} was registered successfully.`);
+      setSuccess(`${company.name} workspace created.`);
+      try {
+        onAuthChanged(await getMe());
+      } catch {
+        // Membership is still enforced by the API.
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not register the company.");
     } finally {
@@ -99,165 +172,62 @@ export default function Workspace() {
     }
   }
 
-  const selectedCompany = companies.find(
-    (company) => company.id === selectedCompanyId,
-  );
+  async function handleSaveCompany(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedCompany) return;
+    setIsSubmitting(true);
+    setError("");
+    setSuccess("");
+    try {
+      const updated = await updateCompany(selectedCompany.id, {
+        name: companyName.trim(),
+        industry: industry.trim() || undefined,
+        website: website.trim() || undefined,
+        registration_number: registrationNumber.trim() || undefined,
+      });
+      setCompanies((all) =>
+        all.map((company) => (company.id === updated.id ? updated : company)),
+      );
+      setSuccess("Company profile saved.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save company profile.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  const selectedCompany = companies.find((company) => company.id === selectedCompanyId);
   const hasCompany = loadState === "ready" && companies.length > 0;
   const isRegistrationScreen = loadState === "ready" && companies.length === 0;
+  const selectedRole =
+    auth?.memberships.find((membership) => membership.company_id === selectedCompanyId)?.role ??
+    "admin";
 
-  return (
-    <div className="app-shell">
-      <header className="topbar">
-        <a className="brand" href="/" aria-label="ClauseWise home">
-          <span className="brand-mark" aria-hidden="true">
-            C
-          </span>
-          ClauseWise
-        </a>
-        {selectedCompany && (
-          <div className="header-company">
-            <div className="header-company-identity" aria-live="polite">
-              <strong>{selectedCompany.name}</strong>
-              <span>{selectedCompany.industry || "Industry not specified"}</span>
-            </div>
-            <div className="header-actions">
-              {companies.length > 1 && (
-                <div className="company-context">
-                  <label htmlFor="company-select">Switch company</label>
-                  <select
-                    id="company-select"
-                    value={selectedCompanyId}
-                    onChange={(event) => {
-                      setSelectedCompanyId(event.target.value);
-                      setActivePage("dashboard");
-                      setTenderToOpenId(null);
-                      setSuccess("");
-                    }}
-                  >
-                    {companies.map((company) => (
-                      <option key={company.id} value={company.id}>
-                        {company.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <button
-                className="button button-secondary create-company-trigger"
-                type="button"
-                onClick={() => {
-                  setError("");
-                  setIsCreateDialogOpen(true);
-                }}
-              >
-                Register company
-              </button>
-            </div>
+  if (!hasCompany) {
+    return (
+      <div className="cw-auth-shell">
+        <header className="cw-auth-topbar">
+          <ClauseWiseLogo size={32} />
+          <div className="cw-onboarding-header-actions">
+            <span className="cw-pill cw-pill-neutral">
+              <span className="cw-dot-accent" aria-hidden="true" />
+              Step 2 of 2: Workspace Setup
+            </span>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => void handleSignOut()}
+            >
+              Switch account
+            </button>
           </div>
-        )}
-      </header>
+        </header>
 
-      {hasCompany && selectedCompany ? (
-        <div className="workspace-layout">
-          <aside className="workspace-sidebar">
-            <p className="sidebar-label">Company workspace</p>
-            <nav aria-label="Workspace" className="workspace-navigation">
-              {navigationItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`workspace-navigation-item${activePage === item.id ? " is-active" : ""}`}
-                  aria-current={activePage === item.id ? "page" : undefined}
-                  onClick={() => {
-                    setActivePage(item.id);
-                    setSuccess("");
-                  }}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </nav>
-            <p className="sidebar-label sidebar-section-label">AI Agents</p>
-            <nav aria-label="AI Agents" className="workspace-navigation agent-navigation">
-              {agentNavigationItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`workspace-navigation-item${activePage === item.id ? " is-active" : ""}`}
-                  aria-current={activePage === item.id ? "page" : undefined}
-                  onClick={() => {
-                    setActivePage(item.id);
-                    setSuccess("");
-                  }}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </nav>
-            <nav aria-label="Workflow monitoring" className="workflow-navigation">
-              <button
-                type="button"
-                className={`workspace-navigation-item${activePage === "workflow-activity" ? " is-active" : ""}`}
-                aria-current={activePage === "workflow-activity" ? "page" : undefined}
-                onClick={() => {
-                  setActivePage("workflow-activity");
-                  setSuccess("");
-                }}
-              >
-                Workflow Activity
-              </button>
-            </nav>
-            <p className="workspace-note">
-              Development workspace only. Company selection does not authenticate
-              or authorize users.
-            </p>
-          </aside>
-
-          <main className="workspace-main">
-            {success && (
-              <p className="form-message form-success" role="status">
-                {success}
-              </p>
-            )}
-            {activePage === "dashboard" && (
-              <CompanyDashboard
-                companyId={selectedCompanyId}
-                company={selectedCompany}
-                onNavigate={setActivePage}
-              />
-            )}
-            {activePage === "evidence" && (
-              <CompanyEvidenceWorkspace companyId={selectedCompanyId} />
-            )}
-            {activePage === "tenders" && (
-              <TenderWorkspace
-                companyId={selectedCompanyId}
-                initialTenderId={tenderToOpenId}
-              />
-            )}
-            {activePage === "corrigendum" && (
-              <CorrigendumAnalysisWorkspace
-                companyId={selectedCompanyId}
-                onNavigateToTenders={() => setActivePage("tenders")}
-              />
-            )}
-            {isMonitoringPage(activePage) && (
-              <AgentMonitoringPage
-                companyId={selectedCompanyId}
-                page={activePage}
-                onNavigate={setActivePage}
-                onOpenTender={(tenderId) => {
-                  setTenderToOpenId(tenderId);
-                  setActivePage("tenders");
-                }}
-              />
-            )}
-          </main>
-        </div>
-      ) : (
-        <main className="registration-main">
+        <main className="cw-auth-main">
           {loadState === "loading" && (
-            <p role="status" className="notice">Loading company workspaces…</p>
+            <p role="status" className="notice">
+              Loading company workspaces…
+            </p>
           )}
           {loadState === "error" && (
             <div className="notice notice-error" role="alert">
@@ -272,12 +242,36 @@ export default function Workspace() {
             </div>
           )}
           {isRegistrationScreen && (
-            <section className="registration-page" aria-labelledby="registration-title">
-              <p className="eyebrow">Company registration</p>
-              <h1 id="registration-title">Register your company</h1>
-              <p className="lede">
-                Create a company workspace to organize evidence and tender analysis.
-              </p>
+            <section
+              className="cw-card cw-onboarding-card"
+              aria-labelledby="registration-title"
+            >
+              <div className="cw-onboarding-heading">
+                <h1 id="registration-title">Create your company workspace</h1>
+                <p>
+                  Set up a dedicated workspace to store verified company credentials, review
+                  tender requirements, and run deterministic compliance assessments.
+                </p>
+              </div>
+
+              {auth && (
+                <div className="cw-verified-profile-box">
+                  <div className="cw-verified-profile-left">
+                    <span className="cw-avatar-circle">{initialsOf(auth.user.full_name)}</span>
+                    <div>
+                      <strong>{auth.user.full_name}</strong>
+                      <span>{auth.user.email}</span>
+                    </div>
+                  </div>
+                  <span className="cw-pill cw-pill-success">
+                    <span className="material-symbols-outlined cw-icon-14" aria-hidden="true">
+                      verified
+                    </span>
+                    Verified
+                  </span>
+                </div>
+              )}
+
               <CompanyRegistrationForm
                 companyName={companyName}
                 industry={industry}
@@ -291,9 +285,500 @@ export default function Workspace() {
             </section>
           )}
         </main>
+      </div>
+    );
+  }
+
+  const totalPendingAlerts =
+    activityCounts.paused + activityCounts.failed + activityCounts.active;
+
+  return (
+    <div className="cw-enterprise-shell">
+      {/* Persistent Left Sidebar (256px / 72px collapsible) */}
+      <aside
+        className={`cw-sidebar${isSidebarCollapsed ? " is-collapsed" : ""}`}
+        aria-label="Primary Sidebar"
+      >
+        <div className="cw-sidebar-top">
+          <div className="cw-sidebar-brand-row">
+            <button
+              className="brand-button"
+              type="button"
+              onClick={() => setActivePage("dashboard")}
+              aria-label="ClauseWise home"
+            >
+              <ClauseWiseLogo size={32} compact={isSidebarCollapsed} />
+            </button>
+          </div>
+
+          {!isSidebarCollapsed && selectedCompany && (
+            <div className="cw-company-switcher-wrap">
+              <button
+                type="button"
+                className="cw-company-switcher-btn"
+                aria-expanded={isCompanySwitcherOpen}
+                onClick={() => setIsCompanySwitcherOpen((open) => !open)}
+              >
+                <span className="cw-company-monogram">
+                  {initialsOf(selectedCompany.name)}
+                </span>
+                <span className="cw-company-switcher-name">{selectedCompany.name}</span>
+                <span className="material-symbols-outlined cw-icon-16" aria-hidden="true">
+                  unfold_more
+                </span>
+              </button>
+
+              {isCompanySwitcherOpen && (
+                <div className="cw-company-dropdown">
+                  {companies.map((company) => (
+                    <button
+                      key={company.id}
+                      type="button"
+                      className={company.id === selectedCompanyId ? "is-selected" : ""}
+                      onClick={() => {
+                        setSelectedCompanyId(company.id);
+                        setActivePage("dashboard");
+                        setTenderToOpenId(null);
+                        setIsCompanySwitcherOpen(false);
+                        setSuccess("");
+                      }}
+                    >
+                      <span>{company.name}</span>
+                      {company.id === selectedCompanyId && (
+                        <span className="material-symbols-outlined cw-icon-16">check</span>
+                      )}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="cw-company-add-btn"
+                    onClick={() => {
+                      setIsCompanySwitcherOpen(false);
+                      setError("");
+                      setCompanyName("");
+                      setIndustry("");
+                      setIsCreateDialogOpen(true);
+                    }}
+                  >
+                    <span className="material-symbols-outlined cw-icon-16">add</span>
+                    Register company
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <nav className="cw-sidebar-nav" aria-label="Workspace">
+            <div className="cw-nav-group">
+              {!isSidebarCollapsed && <span className="cw-nav-group-label">Main Workspace</span>}
+              {mainNavigationItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`cw-nav-item${activePage === item.id ? " is-active" : ""}`}
+                  aria-current={activePage === item.id ? "page" : undefined}
+                  title={item.label}
+                  onClick={() => {
+                    setActivePage(item.id);
+                    setSuccess("");
+                    setTenderToOpenId(null);
+                  }}
+                >
+                  <span className="material-symbols-outlined cw-icon-18" aria-hidden="true">
+                    {item.icon}
+                  </span>
+                  {!isSidebarCollapsed && <span>{item.label}</span>}
+                </button>
+              ))}
+            </div>
+
+            <div className="cw-nav-group">
+              {!isSidebarCollapsed && (
+                <span className="cw-nav-group-label">AI Intelligence</span>
+              )}
+              {aiNavigationItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`cw-nav-item${activePage === item.id ? " is-active" : ""}`}
+                  aria-current={activePage === item.id ? "page" : undefined}
+                  title={item.label}
+                  onClick={() => {
+                    setActivePage(item.id);
+                    setSuccess("");
+                    setTenderToOpenId(null);
+                  }}
+                >
+                  <span className="material-symbols-outlined cw-icon-18" aria-hidden="true">
+                    {item.icon}
+                  </span>
+                  {!isSidebarCollapsed && <span>{item.label}</span>}
+                </button>
+              ))}
+            </div>
+
+            <div className="cw-nav-group">
+              {!isSidebarCollapsed && <span className="cw-nav-group-label">Monitoring</span>}
+              <button
+                type="button"
+                className={`cw-nav-item${activePage === "workflow-activity" ? " is-active" : ""}`}
+                aria-current={activePage === "workflow-activity" ? "page" : undefined}
+                title="Workflow Activity"
+                onClick={() => {
+                  setActivePage("workflow-activity");
+                  setSuccess("");
+                  setTenderToOpenId(null);
+                }}
+              >
+                <span className="material-symbols-outlined cw-icon-18" aria-hidden="true">
+                  timeline
+                </span>
+                {!isSidebarCollapsed && <span>Workflow Activity</span>}
+              </button>
+            </div>
+          </nav>
+        </div>
+
+        <div className="cw-sidebar-bottom">
+          <button
+            type="button"
+            className={`cw-nav-item${activePage === "company-profile" ? " is-active" : ""}`}
+            onClick={() => {
+              setActivePage("company-profile");
+              setCompanyName(selectedCompany?.name ?? "");
+              setIndustry(selectedCompany?.industry ?? "");
+              setWebsite(selectedCompany?.website ?? "");
+              setRegistrationNumber(selectedCompany?.registration_number ?? "");
+            }}
+          >
+            <span className="material-symbols-outlined cw-icon-18" aria-hidden="true">
+              apartment
+            </span>
+            {!isSidebarCollapsed && <span>Company Profile</span>}
+          </button>
+
+          <button
+            type="button"
+            className="cw-nav-item"
+            onClick={() => setIsTeamDialogOpen(true)}
+          >
+            <span className="material-symbols-outlined cw-icon-18" aria-hidden="true">
+              settings
+            </span>
+            {!isSidebarCollapsed && <span>Team &amp; Roles</span>}
+          </button>
+
+          <button
+            type="button"
+            className="cw-nav-item cw-nav-signout"
+            onClick={() => void handleSignOut()}
+          >
+            <span className="material-symbols-outlined cw-icon-18" aria-hidden="true">
+              logout
+            </span>
+            {!isSidebarCollapsed && <span>Sign Out</span>}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="cw-main-column">
+        {/* Sticky 64px Top Navigation */}
+        <header className="cw-topbar">
+          <div className="cw-topbar-left">
+            <button
+              type="button"
+              aria-label="Toggle sidebar"
+              className="cw-icon-btn"
+              onClick={() => setIsSidebarCollapsed((v) => !v)}
+            >
+              <span className="material-symbols-outlined cw-icon-18" aria-hidden="true">
+                dock_to_right
+              </span>
+            </button>
+            {selectedCompany && (
+              <nav aria-label="Breadcrumb" className="cw-breadcrumb">
+                <span className="cw-breadcrumb-company">{selectedCompany.name}</span>
+                <span className="material-symbols-outlined cw-icon-16" aria-hidden="true">
+                  chevron_right
+                </span>
+                <span className="cw-breadcrumb-page">{pageTitles[activePage]}</span>
+              </nav>
+            )}
+          </div>
+
+          <div className="cw-topbar-right">
+            <div className="cw-search-box">
+              <span className="material-symbols-outlined cw-icon-18" aria-hidden="true">
+                search
+              </span>
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && searchQuery.trim()) {
+                    setActivePage("tenders");
+                  }
+                }}
+                placeholder="Search tenders, clauses..."
+                aria-label="Search tenders and clauses"
+              />
+            </div>
+
+            <button
+              type="button"
+              aria-label="Agent Activity"
+              title="Agent Activity"
+              className="cw-icon-btn cw-notif-btn"
+              onClick={() => setIsAgentDrawerOpen(true)}
+            >
+              <span className="material-symbols-outlined cw-icon-20" aria-hidden="true">
+                notifications
+              </span>
+              {totalPendingAlerts > 0 && <span className="cw-notif-dot" aria-hidden="true" />}
+            </button>
+
+            <div className="account-menu-wrap">
+              <button
+                className="cw-user-trigger"
+                type="button"
+                aria-expanded={isAccountMenuOpen}
+                onClick={() => setIsAccountMenuOpen((value) => !value)}
+              >
+                <span className="cw-avatar-circle cw-avatar-sm">
+                  {initialsOf(auth?.user.full_name)}
+                </span>
+                <span className="material-symbols-outlined cw-icon-16" aria-hidden="true">
+                  expand_more
+                </span>
+              </button>
+
+              {isAccountMenuOpen && (
+                <div className="account-menu">
+                  <div className="cw-account-menu-header">
+                    <strong>{auth?.user.full_name || "Workspace User"}</strong>
+                    <span>{auth?.user.email}</span>
+                    <small>
+                      {selectedCompany?.name} · {selectedRole}
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAccountMenuOpen(false);
+                      setActivePage("company-profile");
+                      setCompanyName(selectedCompany?.name ?? "");
+                      setIndustry(selectedCompany?.industry ?? "");
+                      setWebsite(selectedCompany?.website ?? "");
+                      setRegistrationNumber(selectedCompany?.registration_number ?? "");
+                    }}
+                  >
+                    Company profile &amp; settings
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAccountMenuOpen(false);
+                      setIsTeamDialogOpen(true);
+                    }}
+                  >
+                    Team &amp; Security
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAccountMenuOpen(false);
+                      setError("");
+                      setCompanyName("");
+                      setIndustry("");
+                      setIsCreateDialogOpen(true);
+                    }}
+                  >
+                    Register another company
+                  </button>
+                  <button
+                    type="button"
+                    className="cw-account-signout"
+                    onClick={() => void handleSignOut()}
+                  >
+                    Sign out
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* Main Content */}
+        <main className="cw-main-content">
+          {success && (
+            <p className="form-message form-success" role="status">
+              {success}
+            </p>
+          )}
+          {activePage === "dashboard" && selectedCompany && (
+            <CompanyDashboard
+              companyId={selectedCompanyId}
+              company={selectedCompany}
+              userName={auth?.user.full_name}
+              onNavigate={(destination) => {
+                if (destination === "corrigendum") {
+                  setTenderInitialStep(2);
+                  setActivePage("corrigendum");
+                } else {
+                  setTenderInitialStep(1);
+                  setActivePage(destination);
+                }
+              }}
+              onOpenTender={(tenderId) => {
+                setTenderToOpenId(tenderId);
+                setTenderInitialStep(1);
+                setActivePage("tenders");
+              }}
+              onOpenAgentActivity={() => setIsAgentDrawerOpen(true)}
+            />
+          )}
+          {activePage === "project-flow" && selectedCompany && (
+            <ProjectFlowPage
+              companyName={selectedCompany.name}
+              onNavigate={(destination) => setActivePage(destination)}
+            />
+          )}
+          {activePage === "evidence" && (
+            <CompanyEvidenceWorkspace companyId={selectedCompanyId} />
+          )}
+          {activePage === "tenders" && (
+            <TenderWorkspace
+              companyId={selectedCompanyId}
+              initialTenderId={tenderToOpenId}
+              initialStep={tenderInitialStep}
+            />
+          )}
+          {activePage === "corrigendum" && (
+            <CorrigendumAnalysisWorkspace
+              companyId={selectedCompanyId}
+              onNavigateToTenders={() => setActivePage("tenders")}
+            />
+          )}
+          {isMonitoringPage(activePage) && (
+            <AgentMonitoringPage
+              companyId={selectedCompanyId}
+              page={activePage}
+              onNavigate={(dest) => setActivePage(dest)}
+              onOpenTender={(tenderId) => {
+                setTenderToOpenId(tenderId);
+                setActivePage("tenders");
+              }}
+            />
+          )}
+          {activePage === "company-profile" && selectedCompany && (
+            <section
+              className="cw-card cw-profile-card"
+              aria-labelledby="company-profile-title"
+            >
+              <p className="eyebrow">Workspace settings</p>
+              <h1 id="company-profile-title">Company Profile</h1>
+              <p className="lede">
+                Keep your legal entity details current for your verified evidence workspace.
+              </p>
+              <form className="cw-form" onSubmit={(event) => void handleSaveCompany(event)}>
+                {selectedRole !== "admin" && (
+                  <p className="notice" role="note">
+                    Admin access is required to edit company details.
+                  </p>
+                )}
+                <div className="cw-field">
+                  <label htmlFor="profile-company-name">Company name</label>
+                  <input
+                    id="profile-company-name"
+                    value={companyName}
+                    onChange={(event) => setCompanyName(event.target.value)}
+                    required
+                    maxLength={200}
+                    disabled={selectedRole !== "admin"}
+                  />
+                </div>
+                <div className="cw-field">
+                  <label htmlFor="profile-industry">
+                    Industry <span className="cw-muted-tag">(optional)</span>
+                  </label>
+                  <input
+                    id="profile-industry"
+                    value={industry}
+                    onChange={(event) => setIndustry(event.target.value)}
+                    maxLength={120}
+                    disabled={selectedRole !== "admin"}
+                  />
+                </div>
+                <div className="cw-field">
+                  <label htmlFor="profile-registration">
+                    Registration number <span className="cw-muted-tag">(optional)</span>
+                  </label>
+                  <input
+                    id="profile-registration"
+                    value={registrationNumber}
+                    onChange={(event) => setRegistrationNumber(event.target.value)}
+                    maxLength={120}
+                    disabled={selectedRole !== "admin"}
+                  />
+                </div>
+                <div className="cw-field">
+                  <label htmlFor="profile-website">
+                    Website <span className="cw-muted-tag">(optional)</span>
+                  </label>
+                  <input
+                    id="profile-website"
+                    type="url"
+                    value={website}
+                    onChange={(event) => setWebsite(event.target.value)}
+                    placeholder="https://example.in"
+                    disabled={selectedRole !== "admin"}
+                  />
+                </div>
+                {error && (
+                  <p className="form-message form-error" role="alert">
+                    {error}
+                  </p>
+                )}
+                {selectedRole === "admin" && (
+                  <button
+                    className="button button-primary"
+                    type="submit"
+                    disabled={isSubmitting || !companyName.trim()}
+                  >
+                    {isSubmitting ? "Saving…" : "Save profile"}
+                  </button>
+                )}
+              </form>
+            </section>
+          )}
+        </main>
+      </div>
+
+      {selectedCompany && (
+        <AgentActivityDrawer
+          companyId={selectedCompanyId}
+          isOpen={isAgentDrawerOpen}
+          onClose={() => setIsAgentDrawerOpen(false)}
+          onCountsChange={setActivityCounts}
+          onOpenTender={(id) => {
+            setTenderToOpenId(id);
+            setActivePage("tenders");
+          }}
+        />
       )}
 
-      {isCreateDialogOpen && hasCompany && (
+      {selectedCompany && isTeamDialogOpen && (
+        <TeamDialog
+          companyId={selectedCompanyId}
+          companyName={selectedCompany.name}
+          currentRole={selectedRole}
+          onClose={() => setIsTeamDialogOpen(false)}
+        />
+      )}
+
+      {isCreateDialogOpen && (
         <div className="dialog-backdrop">
           <section
             className="create-company-dialog"
@@ -359,49 +844,54 @@ function CompanyRegistrationForm({
 }: CompanyRegistrationFormProps) {
   const idPrefix = onCancel ? "additional-company" : "new-company";
   return (
-    <form className="registration-form" onSubmit={onSubmit}>
-      <label className="field-label" htmlFor={`${idPrefix}-name`}>
-        Company name <span aria-hidden="true">*</span>
-      </label>
-      <input
-        id={`${idPrefix}-name`}
-        name="companyName"
-        value={companyName}
-        onChange={(event) => onCompanyNameChange(event.target.value)}
-        maxLength={200}
-        placeholder="e.g. Acme Infrastructure Ltd."
-        required
-      />
+    <form className="cw-form" onSubmit={onSubmit}>
+      <div className="cw-field">
+        <label htmlFor={`${idPrefix}-name`}>
+          Company name <span aria-hidden="true">*</span>
+        </label>
+        <input
+          id={`${idPrefix}-name`}
+          name="companyName"
+          value={companyName}
+          onChange={(event) => onCompanyNameChange(event.target.value)}
+          maxLength={200}
+          placeholder="e.g. Vertex Technologies Pvt. Ltd."
+          required
+        />
+      </div>
 
-      <label className="field-label" htmlFor={`${idPrefix}-industry`}>
-        Industry <span className="optional">(optional)</span>
-      </label>
-      <input
-        id={`${idPrefix}-industry`}
-        name="industry"
-        value={industry}
-        onChange={(event) => onIndustryChange(event.target.value)}
-        maxLength={120}
-        placeholder="e.g. Construction"
-      />
+      <div className="cw-field">
+        <label htmlFor={`${idPrefix}-industry`}>
+          Industry <span className="cw-muted-tag">(optional)</span>
+        </label>
+        <input
+          id={`${idPrefix}-industry`}
+          name="industry"
+          value={industry}
+          onChange={(event) => onIndustryChange(event.target.value)}
+          maxLength={120}
+          placeholder="e.g. Infrastructure & Construction"
+        />
+      </div>
 
-      {error && <p className="form-message form-error" role="alert">{error}</p>}
+      {error && (
+        <p className="form-message form-error" role="alert">
+          {error}
+        </p>
+      )}
+
       <div className={onCancel ? "dialog-actions" : ""}>
         {onCancel && (
-          <button
-            className="button button-secondary"
-            type="button"
-            onClick={onCancel}
-          >
+          <button className="button button-secondary" type="button" onClick={onCancel}>
             Cancel
           </button>
         )}
         <button
-          className={`button button-primary${onCancel ? " dialog-submit" : ""}`}
+          className={`button button-primary${onCancel ? " dialog-submit" : " cw-btn-full"}`}
           type="submit"
           disabled={isSubmitting || !companyName.trim()}
         >
-          {isSubmitting ? "Registering…" : submitLabel}
+          {isSubmitting ? "Creating…" : submitLabel}
         </button>
       </div>
     </form>

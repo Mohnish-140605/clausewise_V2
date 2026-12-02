@@ -15,6 +15,11 @@ export interface CreateCompanyInput {
   industry?: string;
 }
 
+export type UpdateCompanyInput = CreateCompanyInput & {
+  registration_number?: string;
+  website?: string;
+};
+
 export function listCompanies(): Promise<Company[]> {
   return apiRequest<Company[]>("/companies");
 }
@@ -22,6 +27,13 @@ export function listCompanies(): Promise<Company[]> {
 export function createCompany(input: CreateCompanyInput): Promise<Company> {
   return apiRequest<Company>("/companies", {
     method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateCompany(companyId: string, input: UpdateCompanyInput): Promise<Company> {
+  return apiRequest<Company>(`/companies/${companyId}`, {
+    method: "PATCH",
     body: JSON.stringify(input),
   });
 }

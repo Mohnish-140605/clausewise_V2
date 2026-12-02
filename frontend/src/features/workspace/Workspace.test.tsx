@@ -53,7 +53,7 @@ describe("company-first workspace", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Create company workspace" }));
 
-    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome back, Rohan" })).toBeInTheDocument();
     expect(await screen.findByText("Northstar Works was registered successfully.")).toBeInTheDocument();
     expect(screen.getByText("Northstar Works", { selector: ".header-company-identity strong" }))
       .toBeInTheDocument();
@@ -72,13 +72,13 @@ describe("company-first workspace", () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse([company]));
 
     render(<Workspace />);
-    await screen.findByRole("heading", { name: "Dashboard" });
+    await screen.findByRole("heading", { name: "Welcome back, Rohan" });
 
-    const dashboard = screen.getByRole("button", { name: "Dashboard" });
+    const dashboard = screen.getByRole("button", { name: "Home" });
     expect(dashboard).toHaveAttribute("aria-current", "page");
-    const evidence = screen.getByRole("button", { name: "Company Evidence" });
-    const tenders = screen.getByRole("button", { name: "Company Tenders" });
-    const corrigendum = screen.getByRole("button", { name: "Corrigendum Analysis" });
+    const evidence = screen.getByRole("button", { name: "Evidence Vault" });
+    const tenders = screen.getByRole("button", { name: "Tenders" });
+    const activity = screen.getByRole("button", { name: "Activity & Agents" });
 
     fireEvent.click(evidence);
     expect(evidence).toHaveAttribute("aria-current", "page");
@@ -88,30 +88,12 @@ describe("company-first workspace", () => {
     expect(tenders).toHaveAttribute("aria-current", "page");
     expect(await screen.findByRole("heading", { name: "Tenders" })).toBeInTheDocument();
 
-    fireEvent.click(corrigendum);
-    expect(corrigendum).toHaveAttribute("aria-current", "page");
-    expect(await screen.findByRole("heading", { name: "Corrigendum Analysis" })).toBeInTheDocument();
-    expect(await screen.findByText("No tender available")).toBeInTheDocument();
-
-    const agentsNavigation = screen.getByRole("navigation", { name: "AI Agents" });
-    const tenderAgent = within(agentsNavigation).getByRole("button", {
-      name: "Tender Analysis Agent",
-    });
-    fireEvent.click(tenderAgent);
-    expect(tenderAgent).toHaveAttribute("aria-current", "page");
-    expect(await screen.findByRole("heading", { name: "Tender Analysis Agent" }))
-      .toBeInTheDocument();
-
-    const workflowActivity = screen.getByRole("navigation", {
-      name: "Workflow monitoring",
-    });
-    const activityLink = within(workflowActivity).getByRole("button", {
-      name: "Workflow Activity",
-    });
-    fireEvent.click(activityLink);
-    expect(activityLink).toHaveAttribute("aria-current", "page");
+    fireEvent.click(activity);
+    expect(activity).toHaveAttribute("aria-current", "page");
     expect(await screen.findByRole("heading", { name: "Workflow Activity" }))
       .toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Agent activity/ }));
+    expect(await screen.findByRole("dialog", { name: "Agent Activity" })).toBeInTheDocument();
   });
 
   it("allows switching companies when more than one exists", async () => {
@@ -151,7 +133,7 @@ describe("company-first workspace", () => {
     });
 
     render(<Workspace />);
-    await screen.findByRole("heading", { name: "Dashboard" });
+    await screen.findByRole("heading", { name: "Welcome back, Rohan" });
     fireEvent.click(screen.getByRole("button", { name: "Register company" }));
     fireEvent.change(screen.getByLabelText(/Company name/), {
       target: { value: "Harbor Civil" },
@@ -165,7 +147,7 @@ describe("company-first workspace", () => {
 
     expect(await screen.findByText("Harbor Civil", { selector: ".header-company-identity strong" }))
       .toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
   });
 
   it("displays API errors and can retry loading companies", async () => {
@@ -178,7 +160,7 @@ describe("company-first workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Welcome back, Rohan" })).toBeInTheDocument();
     });
   });
 });

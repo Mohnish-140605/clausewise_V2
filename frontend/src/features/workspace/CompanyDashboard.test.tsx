@@ -222,7 +222,7 @@ describe("company dashboard", () => {
     );
 
     expect(await screen.findByText("Company evidence is ready")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Analyse a New Tender" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start a tender review" }));
     expect(onNavigate).toHaveBeenCalledWith("tenders");
   });
 
@@ -262,14 +262,12 @@ describe("company dashboard", () => {
     );
 
     expect(await screen.findByText("Workflow completed.")).toBeInTheDocument();
-    expect(screen.getByText("Analyse a New Tender")).toBeInTheDocument();
+    expect(screen.getByText("Start a tender review")).toBeInTheDocument();
 
-    expectMetric("Uploaded company documents", "1");
-    expectMetric("Approved company evidence", "1");
-    expectMetric("Pending evidence reviews", "1");
-    expectMetric("Company tenders", "1");
-    expectMetric("Pending requirement reviews", "2");
-    expectMetric("Corrigenda analysed", "1");
+    expectMetric("Evidence documents", "1");
+    expectMetric("Verified evidence", "1");
+    expectMetric("Pending reviews", "3");
+    expectMetric("Active tenders", "1");
   });
 });
 

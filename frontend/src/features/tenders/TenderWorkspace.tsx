@@ -2,12 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
 import {
+  deleteTenderDocument,
   createTender,
   confirmNoTenderRequirements,
   editTenderRequirement,
   listTenderDocuments,
   listTenderRequirements,
   listTenders,
+  listCorrigenda,
+  listRequirementHistory,
   retryTenderAnalysis,
   reviewTenderRequirement,
   uploadTenderDocument,
@@ -17,17 +20,22 @@ import type {
   TenderDocument,
   TenderRequirementDecision,
   TenderRequirement,
+  TenderRequirementChange,
 } from "../../api/tenders";
 import ComplianceWorkspace from "./ComplianceWorkspace";
+import CorrigendumWorkspace from "./CorrigendumWorkspace";
+import { DocumentProcessingProgress } from "../../components/DocumentProcessingProgress";
 
 interface TenderWorkspaceProps {
   companyId: string;
   initialTenderId?: string | null;
+  initialStep?: number;
 }
 
 export default function TenderWorkspace({
   companyId,
   initialTenderId,
+  initialStep = 1,
 }: TenderWorkspaceProps) {
   const [tenders, setTenders] = useState<Tender[]>([]);
   const [selectedTenderId, setSelectedTenderId] = useState("");
@@ -35,6 +43,9 @@ export default function TenderWorkspace({
   const [tenderNumber, setTenderNumber] = useState("");
   const [documents, setDocuments] = useState<TenderDocument[]>([]);
   const [requirements, setRequirements] = useState<TenderRequirement[]>([]);
+  const [corrigenda, setCorrigenda] = useState<TenderDocument[]>([]);
+  const [requirementHistory, setRequirementHistory] = useState<TenderRequirementChange[]>([]);
+  const [activeStep, setActiveStep] = useState(initialStep);
   const [editingRequirementId, setEditingRequirementId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const [savingRequirementId, setSavingRequirementId] = useState<string | null>(null);
@@ -44,6 +55,10 @@ export default function TenderWorkspace({
   const [isUploading, setIsUploading] = useState(false);
   const [isConfirmingNoRequirements, setIsConfirmingNoRequirements] = useState(false);
   const [success, setSuccess] = useState("");
+
+  useEffect(() => {
+    setActiveStep(initialStep);
+  }, [initialStep]);
 
   useEffect(() => {
     let active = true;
@@ -79,12 +94,16 @@ export default function TenderWorkspace({
       return;
     }
     try {
-      const [loadedDocuments, loadedRequirements] = await Promise.all([
+      const [loadedDocuments, loadedRequirements, loadedCorrigenda, loadedHistory] = await Promise.all([
         listTenderDocuments(companyId, selectedTenderId),
         listTenderRequirements(companyId, selectedTenderId),
+        listCorrigenda(companyId, selectedTenderId),
+        listRequirementHistory(companyId, selectedTenderId),
       ]);
       setDocuments(loadedDocuments);
       setRequirements(loadedRequirements);
+      setCorrigenda(loadedCorrigenda);
+      setRequirementHistory(loadedHistory);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not load tender details.");
     }
@@ -155,6 +174,18 @@ export default function TenderWorkspace({
       await refreshSelectedTender();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not retry tender analysis.");
+    }
+  }
+
+  async function handleCancel(documentId: string) {
+    setError("");
+    setSuccess("");
+    try {
+      await deleteTenderDocument(companyId, selectedTenderId, documentId);
+      setSuccess("Document cancelled and removed from the tender.");
+      await refreshSelectedTender();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not remove the tender document.");
     }
   }
 
@@ -248,6 +279,26 @@ export default function TenderWorkspace({
         </div>
       </div>
 
+      <nav className="tender-stepper" aria-label="Tender evaluation steps">
+        {[
+          [1, "Original clauses"],
+          [2, "Corrigenda"],
+          [3, "Compliance check"],
+          [4, "Versions & snapshots"],
+        ].map(([step, label]) => (
+          <button
+            key={step}
+            type="button"
+            className={`tender-step${activeStep === Number(step) ? " is-current" : ""}`}
+            aria-current={activeStep === Number(step) ? "step" : undefined}
+            onClick={() => setActiveStep(Number(step))}
+          >
+            <span>{step}</span>
+            {label}
+          </button>
+        ))}
+      </nav>
+
       {error && (
         <p className="form-message form-error" role="alert">
           {error}
@@ -263,7 +314,7 @@ export default function TenderWorkspace({
         <section className="panel" aria-labelledby="tender-list-title">
           <div className="panel-heading">
             <div className="panel-icon" aria-hidden="true">
-              03
+              ▣
             </div>
             <div>
               <h3 id="tender-list-title">Company tenders</h3>
@@ -331,13 +382,20 @@ export default function TenderWorkspace({
         <section className="panel tender-detail-panel" aria-labelledby="tender-detail-title">
           <div className="panel-heading">
             <div className="panel-icon panel-icon-accent" aria-hidden="true">
-              04
+              S{activeStep}
             </div>
             <div>
               <h3 id="tender-detail-title">{selectedTender?.title ?? "Tender details"}</h3>
               <p>
-                {selectedTender?.procuring_entity ??
-                  "Upload the original tender document to begin analysis."}
+                {activeStep === 1 &&
+                  (selectedTender?.procuring_entity ??
+                    "Upload the original tender document and review extracted clauses.")}
+                {activeStep === 2 &&
+                  "Compare sequential corrigenda against your approved baseline."}
+                {activeStep === 3 &&
+                  "Compare approved company evidence against the latest approved tender version."}
+                {activeStep === 4 &&
+                  "Review preserved tender requirement versions and assessment history."}
               </p>
             </div>
           </div>
@@ -349,7 +407,10 @@ export default function TenderWorkspace({
               {selectedTender.tender_number && (
                 <p className="tender-number">Tender no. {selectedTender.tender_number}</p>
               )}
-              {originalDocument ? (
+
+              {activeStep === 1 && (
+                <div id="tender-step-1" className="tender-step-body">
+                  {originalDocument ? (
                 <div className="document-card">
                   <div className="document-card-heading">
                     <div>
@@ -418,6 +479,14 @@ export default function TenderWorkspace({
 
               <div className="requirements-section">
                 <h4>Extracted requirement candidates</h4>
+                {originalDocument && originalDocument.extraction_status !== "completed" && (
+                  <DocumentProcessingProgress
+                    status={originalDocument.extraction_status}
+                    progress={originalDocument.progress}
+                    onCancel={() => void handleCancel(originalDocument.id)}
+                    cancelLabel="Cancel and delete"
+                  />
+                )}
                 {originalDocument?.extraction_status === "pending" ||
                 originalDocument?.extraction_status === "processing" ? (
                   <p role="status" className="notice">
@@ -556,15 +625,70 @@ export default function TenderWorkspace({
                   </ul>
                 )}
               </div>
-              {originalDocument?.extraction_status === "completed" ? (
-                <ComplianceWorkspace
-                  companyId={companyId}
-                  tenderId={selectedTenderId}
-                />
-              ) : (
-                <p className="workspace-note">
-                  Process the original tender PDF before starting compliance assessment.
-                </p>
+                  <div className="tender-step-footer">
+                    <button
+                      className="button button-secondary"
+                      type="button"
+                      onClick={() => setActiveStep(2)}
+                    >
+                      Continue to Step 2: Corrigenda →
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {activeStep === 2 && (
+                <section id="tender-step-2" className="tender-substep" aria-labelledby="corrigenda-step-title">
+                  <div className="tender-substep-heading"><span>Step 2</span><h3 id="corrigenda-step-title">Corrigenda</h3></div>
+                  <p className="workspace-note">Add revisions in sequence. Every proposed change stays pending until you approve it.</p>
+                  {originalDocument?.extraction_status === "completed" ? (
+                    <CorrigendumWorkspace companyId={companyId} tenderId={selectedTenderId} corrigenda={corrigenda} baselineRevision={String(corrigenda.length + 1)} onRefresh={refreshSelectedTender} />
+                  ) : (
+                    <p className="empty-state">Process and review the original clauses in Step 1 before adding a corrigendum.</p>
+                  )}
+                  <div className="tender-step-footer">
+                    <button
+                      className="button button-primary"
+                      type="button"
+                      onClick={() => setActiveStep(3)}
+                    >
+                      Continue to Step 3: Compliance check →
+                    </button>
+                  </div>
+                </section>
+              )}
+
+              {activeStep === 3 && (
+                <section id="tender-step-3" className="tender-substep" aria-labelledby="compliance-step-title">
+                  <div className="tender-substep-heading"><span>Step 3</span><h3 id="compliance-step-title">Compliance check</h3></div>
+                  {originalDocument?.extraction_status === "completed" ? (
+                    <ComplianceWorkspace companyId={companyId} tenderId={selectedTenderId} />
+                  ) : (
+                    <p className="workspace-note">Process the original tender PDF in Step 1 before starting compliance assessment.</p>
+                  )}
+                </section>
+              )}
+
+              {activeStep === 4 && (
+                <section id="tender-step-4" className="tender-substep" aria-labelledby="versions-step-title">
+                  <div className="tender-substep-heading"><span>Step 4</span><h3 id="versions-step-title">Versions &amp; snapshots</h3></div>
+                  {requirementHistory.length ? (
+                    <ol className="tender-version-list">
+                      {requirementHistory.map((change, index) => (
+                        <li key={change.id}>
+                          <span className="version-node">v{index + 2}</span>
+                          <div>
+                            <strong>{change.change_type === "added" ? "Requirement added" : change.change_type === "removed" ? "Requirement removed" : "Requirement amended"}</strong>
+                            <p>{change.reviewed_wording ?? change.amended_wording ?? change.original_wording ?? change.source_wording}</p>
+                            <small>{change.source_document} · Page {change.source_page} · {change.review_status === "approved" ? "Approved" : change.review_status === "rejected" ? "Rejected" : "Pending review"}</small>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <p className="empty-state">No revised versions yet. The original clauses remain your current baseline.</p>
+                  )}
+                </section>
               )}
             </>
           )}
@@ -583,7 +707,7 @@ function statusLabel(status: TenderDocument["extraction_status"]): string {
     case "completed":
       return "Processed — review";
     case "needs_ocr":
-      return "OCR required";
+      return "Unreadable after OCR";
     case "failed":
       return "Failed";
   }

@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from app.schemas.progress import ProcessingProgress
+
 EvidenceReviewStatus = Literal["pending", "approved", "rejected"]
 
 
@@ -32,6 +34,7 @@ class CompanyDocumentRead(BaseModel):
     page_count: int | None
     current_job_id: UUID | None
     job_status: str | None = None
+    progress: ProcessingProgress | None = None
     latest_run: CompanyEvidenceRunRead | None = None
     created_at: datetime
 

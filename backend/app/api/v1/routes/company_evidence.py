@@ -1,13 +1,13 @@
 import hashlib
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Request, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_session
+from app.api.dependencies import get_session, require_company_reviewer
 from app.core.config import settings
 from app.core.errors import ApplicationError
 from app.documents.pdf import TenderProcessingError
@@ -28,6 +28,7 @@ from app.services.company_evidence import (
     run_company_evidence_job,
 )
 from app.services.jobs import JobService
+from app.services.progress import build_document_progress, cancel_document_job
 from app.storage.company_documents import CompanyDocumentStorage
 from app.workflows.tender_compliance import (
     resume_workflows_for_job,
@@ -61,6 +62,7 @@ async def upload_company_document(
     request: Request,
     file: UploadFile = File(...),
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> CompanyDocumentRead:
     CompanyService(session).get_company(company_id)
     filename = safe_display_filename(file.filename)
@@ -162,6 +164,44 @@ def get_company_document_file(
     )
 
 
+@router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+def cancel_company_document(
+    company_id: UUID,
+    document_id: UUID,
+    session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
+) -> Response:
+    repository = CompanyEvidenceRepository(session, company_id)
+    document = repository.get_document(document_id)
+    if document is None:
+        raise ApplicationError(
+            404,
+            "company_document_not_found",
+            "Not found",
+            "Company document not found.",
+        )
+    if document.extraction_status in ("pending", "processing"):
+        cancel_document_job(
+            session,
+            document=document,
+            latest_run=repository.latest_run(document.id),
+        )
+    storage_key = document.storage_key
+    session.delete(document)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise ApplicationError(
+            409,
+            "company_document_in_use",
+            "Document cannot be deleted",
+            "This document is referenced by existing compliance history and cannot be deleted.",
+        ) from exc
+    CompanyDocumentStorage(settings.company_document_storage_dir).delete(storage_key)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post(
     "/documents/{document_id}/retry",
     response_model=CompanyDocumentRead,
@@ -173,6 +213,7 @@ def retry_company_document(
     background_tasks: BackgroundTasks,
     request: Request,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> CompanyDocumentRead:
     repository = CompanyEvidenceRepository(session, company_id)
     document = repository.get_document(document_id)
@@ -271,6 +312,7 @@ def edit_company_evidence(
     evidence_id: UUID,
     data: CompanyEvidenceEdit,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> CompanyEvidenceRead:
     evidence = CompanyEvidenceReviewService(session, company_id).edit(evidence_id, data)
     session.commit()
@@ -288,6 +330,7 @@ def review_company_evidence(
     background_tasks: BackgroundTasks,
     request: Request,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> CompanyEvidenceRead:
     evidence = CompanyEvidenceReviewService(session, company_id).review(evidence_id, data)
     session.commit()
@@ -330,6 +373,9 @@ def _document_response(
     return response.model_copy(
         update={
             "job_status": job.status if job else None,
+            "progress": build_document_progress(
+                document.extraction_status, job, document.page_count
+            ),
             "latest_run": latest_run,
         }
     )

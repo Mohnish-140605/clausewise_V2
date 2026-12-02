@@ -3,7 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_session
+from app.api.dependencies import get_session, require_company_reviewer
 from app.schemas.compliance import ComplianceAssessmentRead, ComplianceAssessmentSummary
 from app.services.compliance import ComplianceAssessmentService
 
@@ -18,6 +18,7 @@ def create_assessment(
     company_id: UUID,
     tender_id: UUID,
     session: Session = Depends(get_session),
+    _reviewer=Depends(require_company_reviewer),
 ) -> ComplianceAssessmentRead:
     return ComplianceAssessmentService(session, company_id, tender_id).create()
 

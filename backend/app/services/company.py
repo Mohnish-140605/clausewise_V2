@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import ApplicationError
 from app.models.company import Company
 from app.repositories.company import CompanyRepository
-from app.schemas.company import CompanyCreate
+from app.schemas.company import CompanyCreate, CompanyUpdate
 
 
 class CompanyService:
@@ -29,3 +29,12 @@ class CompanyService:
             website=str(data.website) if data.website else None,
         )
         return self.repository.add(company)
+
+    def update_company(self, company_id: UUID, data: CompanyUpdate) -> Company:
+        company = self.get_company(company_id)
+        company.name = data.name
+        company.industry = data.industry
+        company.registration_number = data.registration_number
+        company.website = str(data.website) if data.website else None
+        self.repository.session.flush()
+        return company

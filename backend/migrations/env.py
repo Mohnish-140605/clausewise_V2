@@ -6,13 +6,17 @@ from app.core.config import settings
 from app.db.base import Base
 from app.db.session import create_database_engine
 from app.models import (
+    AuthChallenge,
+    AuthSession,
     Company,
     CompanyDocument,
     CompanyEvidence,
     CompanyEvidenceRun,
+    CompanyMembership,
     ComplianceAssessment,
     ComplianceAssessmentItem,
     Job,
+    User,
     WorkflowEvent,
     WorkflowRun,
 )

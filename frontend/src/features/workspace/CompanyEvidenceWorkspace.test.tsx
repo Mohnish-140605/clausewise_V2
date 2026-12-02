@@ -80,6 +80,8 @@ function jsonResponse(body: unknown, status = 200): Response {
 describe("company evidence workspace", () => {
   beforeEach(() => {
     let evidence = initialEvidence.map((item) => ({ ...item }));
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:business-profile");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     vi.stubGlobal(
       "fetch",
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -90,6 +92,9 @@ describe("company evidence workspace", () => {
         }
         if (url.endsWith("/companies/company-1/evidence") && method === "GET") {
           return Promise.resolve(jsonResponse(evidence));
+        }
+        if (url.endsWith("/documents/document-1/file")) {
+          return Promise.resolve({ ok: true, blob: async () => new Blob(["pdf"]) } as Response);
         }
         if (url.endsWith("/evidence/evidence-1") && method === "PATCH") {
           const body = JSON.parse(String(init?.body)) as { reviewed_value: string };
@@ -141,9 +146,11 @@ describe("company evidence workspace", () => {
     expect(screen.getByText("Source: business-profile.pdf · Page 1")).toBeInTheDocument();
     expect(screen.getByText("FY 2024-25")).toBeInTheDocument();
     expect(screen.getByText("Uncertain")).toBeInTheDocument();
-    expect(
-      screen.getByTitle("Original PDF: business-profile.pdf"),
-    ).toHaveAttribute("src", expect.stringContaining("/documents/document-1/file"));
+    expect(await screen.findByTitle("Original PDF: business-profile.pdf"))
+      .toHaveAttribute("src", "blob:business-profile");
+    fireEvent.click(screen.getAllByRole("button", { name: /View cited page/ })[1]);
+    expect(screen.getByTitle("Original PDF: business-profile.pdf"))
+      .toHaveAttribute("src", "blob:business-profile#page=2");
 
     fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
     fireEvent.change(screen.getByRole("textbox", { name: "Edit extracted information" }), {

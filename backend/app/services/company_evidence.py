@@ -1,3 +1,4 @@
+import inspect
 import logging
 from datetime import UTC, datetime
 from uuid import UUID
@@ -17,6 +18,7 @@ from app.models.job import Job
 from app.repositories.company_evidence import CompanyEvidenceRepository
 from app.schemas.company_evidence import CompanyEvidenceEdit, CompanyEvidenceReview
 from app.services.jobs import JobService
+from app.services.progress import is_job_cancelled, update_job_progress
 from app.storage.company_documents import CompanyDocumentStorage
 
 COMPANY_EVIDENCE_JOB_TYPE = "company.extract_evidence"
@@ -83,10 +85,28 @@ class CompanyEvidenceProcessingService:
         document.extraction_status = "processing"
         document.extraction_error = None
         self.session.commit()
+        update_job_progress(
+            self.session,
+            job_id,
+            percent=15,
+            current_step="extract_text",
+            step_label="Extracting selectable text from PDF...",
+        )
+
+        def _on_ocr_page(page_number: int, total_ocr_pages: int) -> None:
+            update_job_progress(
+                self.session,
+                job_id,
+                percent=15 + int(18 * page_number / max(1, total_ocr_pages)),
+                current_step="extract_text",
+                step_label=f"Fast local OCR · scanned page {page_number}/{total_ocr_pages}...",
+            )
 
         page_texts = extract_pdf_pages(
             self.storage.path_for(document.storage_key),
             max_pages=self.max_pages,
+            on_ocr_page=_on_ocr_page,
+            should_cancel=lambda: is_job_cancelled(self.session, job_id),
         )
         run.page_count = len(page_texts)
         document.page_count = len(page_texts)
@@ -94,7 +114,7 @@ class CompanyEvidenceProcessingService:
             run.status = "needs_ocr"
             run.error_code = "needs_ocr"
             run.error_message = (
-                "No selectable text was found. OCR is unavailable; upload a searchable PDF."
+                "No readable text could be extracted, even after local OCR. Upload a clearer PDF."
             )
             run.completed_at = datetime.now(UTC)
             document.extraction_status = "needs_ocr"
@@ -110,15 +130,54 @@ class CompanyEvidenceProcessingService:
                 "No rule-based fallback is used.",
             )
 
+        update_job_progress(
+            self.session,
+            job_id,
+            percent=35,
+            current_step="ai_analysis",
+            step_label=f"Analyzing {len(page_texts)} pages with AI for company evidence...",
+        )
+        if is_job_cancelled(self.session, job_id):
+            raise TenderProcessingError("cancelled_by_user", "Processing cancelled by user.")
+
+        def _on_chunk(chunk_idx: int, total_chunks: int, start_page: int, end_page: int) -> None:
+            pct = 35 + int(50 * (chunk_idx - 1) / max(1, total_chunks))
+            update_job_progress(
+                self.session,
+                job_id,
+                percent=pct,
+                current_step="ai_analysis",
+                step_label=f"AI analysis (batch {chunk_idx}/{total_chunks} · pages {start_page}–{end_page})",
+            )
+
         try:
-            candidates = self.agent.analyze(page_texts, source_document_id=document_id)
+            sig = inspect.signature(self.agent.analyze)
+            if "on_chunk" in sig.parameters:
+                candidates = self.agent.analyze(
+                    page_texts,
+                    source_document_id=document_id,
+                    on_chunk=_on_chunk,
+                    should_cancel=lambda: is_job_cancelled(self.session, job_id),
+                )
+            else:
+                candidates = self.agent.analyze(page_texts, source_document_id=document_id)
         except InvalidTenderInterpretation as exc:
             raise TenderProcessingError("invalid_llm_output", str(exc)) from exc
+        if is_job_cancelled(self.session, job_id):
+            raise TenderProcessingError("cancelled_by_user", "Processing cancelled by user.")
         if any(candidate.source_document_id != document_id for candidate in candidates):
             raise TenderProcessingError(
                 "invalid_evidence_source",
                 "The evidence model returned a candidate linked to a different source document.",
             )
+
+        update_job_progress(
+            self.session,
+            job_id,
+            percent=85,
+            current_step="save_results",
+            step_label=f"Verifying and saving {len(candidates)} evidence candidates...",
+        )
 
         for candidate in candidates:
             existing = self.session.scalar(

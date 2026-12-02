@@ -118,6 +118,7 @@ def create_app(
             checkpoint_connection.close()
 
     application = FastAPI(title=app_settings.app_name, lifespan=lifespan)
+    application.state.app_settings = app_settings
     application.state.session_factory = session_factory
     application.state.tender_analysis_agent = tender_analysis_agent
     application.state.corrigendum_analysis_agent = corrigendum_analysis_agent
@@ -127,8 +128,8 @@ def create_app(
         CORSMiddleware,
         allow_origins=app_settings.cors_origins,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
-        allow_headers=["Content-Type", "X-Request-ID"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-Request-ID", "Authorization"],
     )
 
     @application.middleware("http")

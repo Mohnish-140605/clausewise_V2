@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
-import { apiUrl } from "../../api/client";
+import AuthorizedPdfFrame from "../../components/AuthorizedPdfFrame";
+import { DocumentProcessingProgress } from "../../components/DocumentProcessingProgress";
 import {
+  deleteCompanyDocument,
   companyDocumentFilePath,
   editCompanyEvidence,
   listCompanyDocuments,
@@ -47,6 +49,8 @@ export default function CompanyEvidenceWorkspace({
   const [actionError, setActionError] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [success, setSuccess] = useState("");
+  const [sourcePages, setSourcePages] = useState<Record<string, number>>({});
+  const [categoryFilter, setCategoryFilter] = useState<CompanyEvidenceCategory | "all">("all");
 
   useEffect(() => {
     let active = true;
@@ -135,6 +139,29 @@ export default function CompanyEvidenceWorkspace({
     } catch (reason) {
       setActionError(
         reason instanceof Error ? reason.message : "Could not retry evidence extraction.",
+      );
+    } finally {
+      setBusyEvidenceId("");
+    }
+  }
+
+  async function handleCancel(documentId: string) {
+    setBusyEvidenceId(documentId);
+    setActionError("");
+    try {
+      await deleteCompanyDocument(companyId, documentId);
+      setDocuments((current) => current.filter((document) => document.id !== documentId));
+      setEvidence((current) => current.filter((item) => item.document_id !== documentId));
+      setSourcePages((current) => {
+        const next = { ...current };
+        delete next[documentId];
+        return next;
+      });
+      setSuccess("Document cancelled and removed from the company workspace.");
+      setReloadVersion((version) => version + 1);
+    } catch (reason) {
+      setActionError(
+        reason instanceof Error ? reason.message : "Could not remove the document.",
       );
     } finally {
       setBusyEvidenceId("");
@@ -264,6 +291,12 @@ export default function CompanyEvidenceWorkspace({
           <h3 id="company-document-list-title">Company documents and extracted evidence</h3>
           <span>{evidence.length} evidence record{evidence.length === 1 ? "" : "s"}</span>
         </div>
+        <nav className="evidence-category-tabs" aria-label="Filter evidence by category">
+          <button type="button" aria-pressed={categoryFilter === "all"} onClick={() => setCategoryFilter("all")}>All</button>
+          {Object.entries(categoryLabels).map(([category, label]) => (
+            <button key={category} type="button" aria-pressed={categoryFilter === category} onClick={() => setCategoryFilter(category as CompanyEvidenceCategory)}>{label}</button>
+          ))}
+        </nav>
         {isLoading ? (
           <p className="notice" role="status">Loading company documents…</p>
         ) : documents.length === 0 ? (
@@ -272,7 +305,7 @@ export default function CompanyEvidenceWorkspace({
           <div className="company-document-cards">
             {documents.map((document) => {
               const documentEvidence = evidence.filter(
-                (item) => item.document_id === document.id,
+                (item) => item.document_id === document.id && (categoryFilter === "all" || item.category === categoryFilter),
               );
               return (
                 <article className="company-document-card" key={document.id}>
@@ -288,6 +321,16 @@ export default function CompanyEvidenceWorkspace({
                       {formatStatus(document.extraction_status)}
                     </span>
                   </header>
+
+                  {document.extraction_status !== "completed" && (
+                    <DocumentProcessingProgress
+                      status={document.extraction_status}
+                      progress={document.progress}
+                      onCancel={() => void handleCancel(document.id)}
+                      isCancelling={busyEvidenceId === document.id}
+                      cancelLabel="Cancel and delete"
+                    />
+                  )}
 
                   {document.extraction_error && (
                     <div className="notice notice-error evidence-document-error" role="alert">
@@ -305,12 +348,12 @@ export default function CompanyEvidenceWorkspace({
                     </div>
                   )}
 
-                  <details className="company-source-view">
+                  <details className="company-source-view" open>
                     <summary>View original PDF alongside evidence</summary>
-                    <iframe
+                    <AuthorizedPdfFrame
                       title={`Original PDF: ${document.original_filename}`}
-                      src={apiUrl(companyDocumentFilePath(companyId, document.id))}
-                      loading="lazy"
+                      path={companyDocumentFilePath(companyId, document.id)}
+                      page={sourcePages[document.id]}
                     />
                   </details>
 
@@ -321,7 +364,7 @@ export default function CompanyEvidenceWorkspace({
                       </p>
                     ) : document.extraction_status === "needs_ocr" ? (
                       <p className="empty-state">
-                        This PDF has no selectable text. Upload a searchable copy; OCR is not available.
+                        Local OCR could not read this PDF. Upload a clearer scan or a searchable PDF.
                       </p>
                     ) : (
                       <p className="notice" role="status">
@@ -353,6 +396,7 @@ export default function CompanyEvidenceWorkspace({
                           <p className="evidence-source">
                             Source: {item.source_document} · Page {item.source_page}
                           </p>
+                          <button className="evidence-source-link" type="button" onClick={() => setSourcePages((current) => ({ ...current, [document.id]: item.source_page }))}>View cited page →</button>
                           <blockquote>{item.source_wording}</blockquote>
                           {item.reviewed_value && (
                             <p><strong>Edited wording:</strong> {item.reviewed_value}</p>

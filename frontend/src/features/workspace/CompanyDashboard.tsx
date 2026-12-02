@@ -15,25 +15,22 @@ import {
 import type { Tender } from "../../api/tenders";
 import { listWorkflows } from "../../api/workflows";
 import type { WorkflowEvent } from "../../api/workflows";
-import {
-  chronologicalWorkflowEvents,
-  describeWorkflowEvent,
-  formatWorkflowEventTime,
-  workflowEventOutcome,
-} from "../tenders/workflowEvents";
 
 type DashboardDestination = "evidence" | "tenders" | "corrigendum";
 
 interface CompanyDashboardProps {
   companyId: string;
   company: Pick<Company, "name" | "industry">;
+  userName?: string;
   onNavigate: (destination: DashboardDestination) => void;
+  onOpenTender?: (tenderId: string) => void;
+  onOpenAgentActivity?: () => void;
 }
 
-interface TenderActivity {
-  id: string;
-  title: string;
-  updatedAt: string;
+interface TenderSummaryRow {
+  tender: Tender;
+  pendingCount: number;
+  corrigendaCount: number;
   events: WorkflowEvent[];
 }
 
@@ -42,8 +39,9 @@ interface DashboardData {
   evidence: CompanyEvidence[];
   tenders: Tender[];
   pendingRequirementReviews: number;
+  pendingCorrigendumReviews: number;
   analyzedCorrigenda: number;
-  activity: TenderActivity[];
+  tenderRows: TenderSummaryRow[];
 }
 
 const EMPTY_DASHBOARD: DashboardData = {
@@ -51,14 +49,17 @@ const EMPTY_DASHBOARD: DashboardData = {
   evidence: [],
   tenders: [],
   pendingRequirementReviews: 0,
+  pendingCorrigendumReviews: 0,
   analyzedCorrigenda: 0,
-  activity: [],
+  tenderRows: [],
 };
 
 export default function CompanyDashboard({
   companyId,
   company,
+  userName = "Workspace User",
   onNavigate,
+  onOpenTender,
 }: CompanyDashboardProps) {
   const [data, setData] = useState<DashboardData>(EMPTY_DASHBOARD);
   const [isLoading, setIsLoading] = useState(true);
@@ -93,37 +94,45 @@ export default function CompanyDashboard({
                 listCorrigendumChanges(companyId, tender.id, document.id),
               ),
             );
+            const pendingReqCount = requirements.filter(
+              (requirement) => requirement.review_status === "pending",
+            ).length;
+            const pendingCorrCount = changes
+              .flat()
+              .filter((change) => change.review_status === "pending").length;
             return {
               tender,
-              pendingRequirementReviews:
-                requirements.filter((requirement) => requirement.review_status === "pending")
-                  .length +
-                changes.flat().filter((change) => change.review_status === "pending").length,
-              analyzedCorrigendaCount: analyzedCorrigenda.length,
+              pendingReqCount,
+              pendingCorrCount,
+              pendingCount: pendingReqCount + pendingCorrCount,
+              corrigendaCount: analyzedCorrigenda.length,
               events: workflows.flatMap((workflow) => workflow.events),
             };
           }),
         );
         if (!active) return;
-        const activity = tenderDetails.map(({ tender, events }) => ({
-          id: tender.id,
-          title: tender.title,
-          updatedAt: tender.updated_at,
-          events: chronologicalWorkflowEvents(events).reverse(),
-        }));
         setData({
           documents,
           evidence,
           tenders,
           pendingRequirementReviews: tenderDetails.reduce(
-            (count, detail) => count + detail.pendingRequirementReviews,
+            (count, detail) => count + detail.pendingReqCount,
+            0,
+          ),
+          pendingCorrigendumReviews: tenderDetails.reduce(
+            (count, detail) => count + detail.pendingCorrCount,
             0,
           ),
           analyzedCorrigenda: tenderDetails.reduce(
-            (count, detail) => count + detail.analyzedCorrigendaCount,
+            (count, detail) => count + detail.corrigendaCount,
             0,
           ),
-          activity,
+          tenderRows: tenderDetails.map((d) => ({
+            tender: d.tender,
+            pendingCount: d.pendingCount,
+            corrigendaCount: d.corrigendaCount,
+            events: d.events,
+          })),
         });
       } catch (reason) {
         if (!active) return;
@@ -147,30 +156,41 @@ export default function CompanyDashboard({
   const pendingEvidenceCount = data.evidence.filter(
     (item) => item.review_status === "pending",
   ).length;
-  const activityEvents = data.activity.flatMap(({ id, title, events }) =>
-    events.map((event) => ({ tenderId: id, tenderTitle: title, event })),
-  );
-  const recentEvents = activityEvents
-    .sort(
-      (first, second) =>
-        Date.parse(second.event.created_at) - Date.parse(first.event.created_at),
-    )
-    .slice(0, 6);
-  const recentTenders = [...data.activity]
-    .sort((first, second) => Date.parse(second.updatedAt) - Date.parse(first.updatedAt))
-    .slice(0, 5);
+  const totalPendingReviews =
+    pendingEvidenceCount + data.pendingRequirementReviews + data.pendingCorrigendumReviews;
+  const firstName = userName.trim().split(/\s+/)[0] || "there";
 
   return (
-    <section className="dashboard-page" aria-labelledby="dashboard-title">
-      <header className="dashboard-heading">
+    <section className="cw-dashboard" aria-labelledby="dashboard-title">
+      {/* Page Header matching Stitch 3._main_dashboard */}
+      <header className="cw-page-header">
         <div>
-          <p className="eyebrow">Company workspace</p>
-          <h1 id="dashboard-title">Dashboard</h1>
-          <p className="lede">A current view of company evidence, tenders and reviews.</p>
-          <p className="dashboard-company-label">
-            <strong>{company.name}</strong>
-            <span>{company.industry || "Industry not specified"}</span>
+          <h1 id="dashboard-title">Welcome back, {firstName}</h1>
+          <p className="cw-page-subtitle">
+            {company.name} · Tender compliance and evidence overview.
           </p>
+        </div>
+        <div className="cw-header-btn-group">
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => onNavigate("evidence")}
+          >
+            <span className="material-symbols-outlined cw-icon-18" aria-hidden="true">
+              upload
+            </span>
+            Upload Documents
+          </button>
+          <button
+            type="button"
+            className="button button-primary"
+            onClick={() => onNavigate("tenders")}
+          >
+            <span className="material-symbols-outlined cw-icon-18" aria-hidden="true">
+              upload_file
+            </span>
+            Upload Tender
+          </button>
         </div>
       </header>
 
@@ -188,136 +208,169 @@ export default function CompanyDashboard({
       )}
 
       {isLoading ? (
-        <p role="status" className="notice">Loading dashboard…</p>
-      ) : error ? (
-        <p className="empty-state">Dashboard information is unavailable until the data can be loaded.</p>
+        <p role="status" className="notice">
+          Loading dashboard…
+        </p>
       ) : (
         <>
-          <section className="dashboard-metrics" aria-label="Company workspace metrics">
-            <Metric label="Uploaded company documents" value={data.documents.length} />
-            <Metric label="Approved company evidence" value={approvedEvidenceCount} />
-            <Metric label="Pending evidence reviews" value={pendingEvidenceCount} />
-            <Metric label="Company tenders" value={data.tenders.length} />
-            <Metric
-              label="Pending requirement reviews"
-              value={data.pendingRequirementReviews}
-            />
-            <Metric label="Corrigenda analysed" value={data.analyzedCorrigenda} />
+          {/* 4 Focused KPI Cards */}
+          <section className="cw-kpi-grid" aria-label="Workspace overview metrics">
+            <article className="cw-card cw-kpi-card">
+              <div className="cw-kpi-head">
+                <h2>Company Documents</h2>
+                <span className="material-symbols-outlined cw-icon-20 cw-text-secondary">
+                  folder_open
+                </span>
+              </div>
+              <span className="cw-kpi-value">{data.documents.length}</span>
+            </article>
+
+            <article className="cw-card cw-kpi-card">
+              <div className="cw-kpi-head">
+                <h2>Verified Evidence</h2>
+                <span className="material-symbols-outlined cw-icon-20 cw-text-success">
+                  verified
+                </span>
+              </div>
+              <span className="cw-kpi-value">{approvedEvidenceCount}</span>
+            </article>
+
+            <article className="cw-card cw-kpi-card">
+              <div className="cw-kpi-head">
+                <h2>Active Tenders</h2>
+                <span className="material-symbols-outlined cw-icon-20 cw-text-accent">
+                  description
+                </span>
+              </div>
+              <span className="cw-kpi-value">{data.tenders.length}</span>
+            </article>
+
+            <article className="cw-card cw-kpi-card">
+              <div className="cw-kpi-head">
+                <h2>Pending Reviews</h2>
+                <span className="material-symbols-outlined cw-icon-20 cw-text-warning">
+                  pending_actions
+                </span>
+              </div>
+              <span className="cw-kpi-value">{totalPendingReviews}</span>
+            </article>
           </section>
 
-          {data.documents.length === 0 && (
-            <div className="dashboard-guidance" role="status">
-              <div>
-                <strong>Start with company evidence</strong>
-                <p>Upload company documents so verified evidence can be used in tender assessments.</p>
-              </div>
+          {/* Pending Human Approvals 4-Item Bar */}
+          <section className="cw-card cw-approvals-bar" aria-labelledby="approvals-title">
+            <div className="cw-approvals-header">
+              <h2 id="approvals-title">Pending Human Approvals</h2>
+              <span>Only approved items enter compliance assessments</span>
+            </div>
+            <div className="cw-approvals-grid">
               <button
-                className="button button-primary dashboard-guidance-action"
                 type="button"
+                className="cw-approval-tile"
                 onClick={() => onNavigate("evidence")}
               >
-                Upload Company Documents
+                <span>Company Evidence</span>
+                <span className="cw-pill cw-pill-warning">{pendingEvidenceCount}</span>
               </button>
-            </div>
-          )}
-          {approvedEvidenceCount > 0 && data.tenders.length === 0 && (
-            <div className="dashboard-guidance" role="status">
-              <div>
-                <strong>Company evidence is ready</strong>
-                <p>Create a tender to review its requirements against approved evidence.</p>
-              </div>
+
               <button
-                className="button button-primary dashboard-guidance-action"
                 type="button"
+                className="cw-approval-tile"
                 onClick={() => onNavigate("tenders")}
               >
-                Analyse a New Tender
+                <span>Tender Requirements</span>
+                <span className="cw-pill cw-pill-warning">{data.pendingRequirementReviews}</span>
               </button>
-            </div>
-          )}
 
-          <section className="dashboard-section" aria-labelledby="quick-actions-title">
-            <div className="dashboard-section-heading">
-              <h2 id="quick-actions-title">Quick actions</h2>
-            </div>
-            <div className="dashboard-quick-actions">
-              <button type="button" onClick={() => onNavigate("evidence")}>
-                <strong>Upload Company Documents</strong>
-                <span>Extract and review company evidence.</span>
+              <button
+                type="button"
+                className="cw-approval-tile"
+                onClick={() => onNavigate("corrigendum")}
+              >
+                <span>Corrigenda</span>
+                <span className="cw-pill cw-pill-accent">{data.analyzedCorrigenda}</span>
               </button>
-              <button type="button" onClick={() => onNavigate("tenders")}>
-                <strong>Analyse a New Tender</strong>
-                <span>Upload a tender and review sourced requirements.</span>
-              </button>
-              <button type="button" onClick={() => onNavigate("corrigendum")}>
-                <strong>Analyse a Corrigendum</strong>
-                <span>Select a tender to review amendments and versions.</span>
+
+              <button
+                type="button"
+                className="cw-approval-tile"
+                onClick={() => onNavigate("tenders")}
+              >
+                <span>Pending Changes</span>
+                <span className="cw-pill cw-pill-neutral">{data.pendingCorrigendumReviews}</span>
               </button>
             </div>
           </section>
 
-          <section className="dashboard-section" aria-labelledby="recent-activity-title">
-            <div className="dashboard-section-heading">
-              <h2 id="recent-activity-title">Recent activity</h2>
+          {/* Active Tenders Table */}
+          <section className="cw-table-section" aria-labelledby="active-tenders-title">
+            <div className="cw-section-header">
+              <h2 id="active-tenders-title">Active Tenders</h2>
+              <button
+                type="button"
+                className="cw-link-btn"
+                onClick={() => onNavigate("tenders")}
+              >
+                View all tenders
+              </button>
             </div>
-            {recentEvents.length > 0 ? (
-              <ol className="dashboard-activity-list">
-                {recentEvents.map(({ tenderId, tenderTitle, event }) => {
-                  const outcome = workflowEventOutcome(event);
-                  const statusClass = outcome === "success" ? "completed" : outcome;
-                  return (
-                    <li key={`${tenderId}-${event.id}`}>
-                      <div>
-                        <strong>{describeWorkflowEvent(event)}</strong>
-                        <span>{tenderTitle}</span>
-                      </div>
-                      <div className="dashboard-activity-meta">
-                        <span className={`review-status review-status-${statusClass}`}>
-                          {outcome === "success"
-                            ? "Successful"
-                            : outcome === "failed"
-                              ? "Failed"
-                              : "Pending"}
-                        </span>
-                        <time dateTime={event.created_at}>
-                          {formatWorkflowEventTime(event.created_at)}
-                        </time>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
-            ) : recentTenders.length > 0 ? (
-              <ol className="dashboard-activity-list">
-                {recentTenders.map((tender) => (
-                  <li key={tender.id}>
-                    <div>
-                      <strong>{tender.title}</strong>
-                      <span>Tender workspace</span>
-                    </div>
-                    <time dateTime={tender.updatedAt}>
-                      Updated {formatWorkflowEventTime(tender.updatedAt)}
-                    </time>
-                  </li>
-                ))}
-              </ol>
+
+            {data.tenderRows.length === 0 ? (
+              <div className="cw-card cw-empty-card">
+                <p className="empty-state">
+                  No tenders uploaded yet. Click <strong>Upload Tender</strong> to evaluate your
+                  first government tender.
+                </p>
+              </div>
             ) : (
-              <p className="empty-state">
-                No workflow activity or tenders have been recorded for this company yet.
-              </p>
+              <div className="cw-card cw-table-wrap">
+                <table className="cw-table">
+                  <thead>
+                    <tr>
+                      <th>Tender Name</th>
+                      <th>Reference</th>
+                      <th>Authority</th>
+                      <th>Status</th>
+                      <th>Version</th>
+                      <th className="cw-text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.tenderRows.map(({ tender, pendingCount, corrigendaCount }) => (
+                      <tr key={tender.id}>
+                        <td className="cw-td-title">{tender.title}</td>
+                        <td className="cw-td-mono">{tender.tender_number || "—"}</td>
+                        <td className="cw-td-muted">{tender.procuring_entity || "—"}</td>
+                        <td>
+                          {pendingCount > 0 ? (
+                            <span className="cw-pill cw-pill-warning">
+                              {pendingCount} Pending Review
+                            </span>
+                          ) : (
+                            <span className="cw-pill cw-pill-success">Ready</span>
+                          )}
+                        </td>
+                        <td className="cw-td-mono">v{corrigendaCount + 1}.0</td>
+                        <td className="cw-text-right">
+                          <button
+                            type="button"
+                            className="cw-table-action-btn"
+                            onClick={() => {
+                              if (onOpenTender) onOpenTender(tender.id);
+                              else onNavigate("tenders");
+                            }}
+                          >
+                            {pendingCount > 0 ? "Review" : "Open"}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </section>
         </>
       )}
     </section>
-  );
-}
-
-function Metric({ label, value }: { label: string; value: number }) {
-  return (
-    <article className="dashboard-metric">
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </article>
   );
 }

@@ -5,6 +5,8 @@ alembic==1.20.1
 pydantic-settings==2.16.3
 python-dotenv==1.2.4
 PyMuPDF==1.26.7
+rapidocr==3.10.0
+onnxruntime==1.26.0
 python-multipart==0.0.34
 langgraph==1.2.24
 langgraph-checkpoint-sqlite==3.1.3

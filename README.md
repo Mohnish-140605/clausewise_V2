@@ -1,17 +1,26 @@
 # ClauseWise
 
-ClauseWise is an unauthenticated development workspace for company evidence
+ClauseWise is an authenticated workspace for company evidence
 management, tender analysis, corrigendum version tracking, and explainable
 compliance assessment. It provides
 company-scoped records, separate private storage for company and tender
 documents, source-cited PDF extraction, and human-reviewed evidence and
 requirement history.
 
-The development workspace is intended for local use only. Company IDs scope
-data, but without authentication they do not prove that a caller is authorized.
-Do not expose this version to untrusted users or the public internet.
-Authentication and role-based access are deferred. Compliance assessment uses
+Email OTP sign-in, hashed sessions, company memberships, and admin/reviewer/viewer
+roles are enforced by the API. Company workspace access is checked on every scoped
+request. Viewer members can read; reviewers and admins can upload and review;
+company profile and member management require an admin. Compliance assessment uses
 only approved tender requirements and approved company evidence.
+
+Before production deployment, set `ENVIRONMENT=production`, provide a unique
+`AUTH_SECRET_KEY` of at least 32 characters, configure SMTP, set
+`AUTH_EXPOSE_DEV_OTP=false`, and use HTTPS CORS origins. Production startup rejects
+the local OTP shortcut and weak/default secrets. Legacy company rows without a
+membership are intentionally inaccessible until an administrator associates them
+through a controlled migration; signing in never grants ownership automatically.
+The current deployment still requires an operator to provide SMTP and identity
+provider credentials; Google Workspace and passkey sign-in are not connected.
 
 ## Requirements
 
@@ -67,8 +76,9 @@ must return Pydantic-validated requirements with category, exact source wording,
 and a one-based page number. A deterministic source validator rejects
 passages not present on their cited pages. Original requirements remain
 unverified candidates until a person reviews them; no missing requirement is
-inferred. Scanned PDFs without selectable text are marked as needing OCR; OCR
-is not available, so upload a searchable PDF or review the source manually.
+inferred. Pages with little selectable text are OCR-processed locally with
+RapidOCR and CPU ONNX Runtime before AI analysis. Pages that already contain
+text skip OCR. The first OCR page may take longer while its models warm up.
 
 Corrigendum processing uses the configured local Ollama provider. It does not
 fall back to rule-based analysis: if Ollama is unavailable or its output fails
@@ -181,8 +191,9 @@ still require human approval.
 4. Only approved records are returned by
    `GET /api/v1/companies/{company_id}/verified-evidence`; pending and rejected
    records are excluded. Review status and timestamps persist across reloads.
-5. Failed extraction can be retried from the document card. Scanned PDFs need
-   a searchable copy because OCR is not implemented.
+5. Failed extraction can be retried from the document card. Scanned pages are
+   OCR-processed locally before evidence extraction; unclear scans may still
+   need a higher-quality copy and human review.
 
 Company evidence endpoints are under `/api/v1/companies/{company_id}`:
 
@@ -255,8 +266,9 @@ the original wording. Edit and approve it, then confirm the latest set reflects
 the edit while history preserves both source references. Upload a second
 corrigendum and verify its original side references the approved first
 amendment. Reject a detected change and confirm it does not affect the latest
-set. A scanned/unreadable PDF or unavailable Ollama should show an explicit
-processing state/error; no OCR or rule-based corrigendum fallback is provided.
+set. Scanned pages are OCR-processed locally; an unreadable PDF or unavailable
+Ollama should show an explicit processing state/error. No rule-based corrigendum
+fallback is provided.
 
 ### Compliance assessment workflow
 

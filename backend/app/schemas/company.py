@@ -14,6 +14,13 @@ class CompanyCreate(BaseModel):
     website: HttpUrl | None = None
 
 
+class CompanyUpdate(BaseModel):
+    name: CompanyName
+    industry: str | None = Field(default=None, max_length=120)
+    registration_number: str | None = Field(default=None, max_length=120)
+    website: HttpUrl | None = None
+
+
 class CompanyRead(BaseModel):
     id: UUID
     name: str

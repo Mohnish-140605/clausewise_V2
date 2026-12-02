@@ -1,4 +1,5 @@
 import { apiRequest } from "./client";
+import type { ProcessingProgress } from "./progress";
 
 export interface Tender {
   id: string;
@@ -45,6 +46,7 @@ export interface TenderDocument {
   page_count: number | null;
   current_job_id: string | null;
   job_status: string | null;
+  progress?: ProcessingProgress | null;
   latest_analysis: TenderAnalysis | null;
   created_at: string;
 }
@@ -328,6 +330,17 @@ export function retryTenderAnalysis(
   return apiRequest<TenderDocument>(
     `${companyTendersPath(companyId)}/${tenderId}/documents/${documentId}/retry`,
     { method: "POST" },
+  );
+}
+
+export function deleteTenderDocument(
+  companyId: string,
+  tenderId: string,
+  documentId: string,
+): Promise<void> {
+  return apiRequest<void>(
+    `${companyTendersPath(companyId)}/${tenderId}/documents/${documentId}`,
+    { method: "DELETE" },
   );
 }
 

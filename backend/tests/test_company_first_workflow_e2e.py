@@ -3,6 +3,7 @@ from datetime import datetime
 
 import fitz
 from fastapi.testclient import TestClient
+from tests.conftest import authenticate_test_client
 from pydantic import BaseModel
 
 from app.agents.company_evidence import CompanyEvidenceAgent
@@ -110,6 +111,7 @@ def test_company_first_workflow_runs_through_review_assessment_and_restart(
     app = build_demo_app(session_factory, tmp_path, provider)
 
     with TestClient(app) as client:
+        authenticate_test_client(client)
         company_response = client.post(
             "/api/v1/companies",
             json={"name": "DEMO ONLY - Isolated E2E Company"},
@@ -318,6 +320,7 @@ def test_company_first_workflow_runs_through_review_assessment_and_restart(
 
     restarted_app = build_demo_app(session_factory, tmp_path, provider)
     with TestClient(restarted_app) as restarted_client:
+        authenticate_test_client(restarted_client)
         restored_workflow = restarted_client.get(
             f"{base_url}/workflows/{workflow_id}"
         ).json()

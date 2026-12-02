@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { DocumentProcessingProgress } from "../../components/DocumentProcessingProgress";
+
 import {
+  deleteTenderDocument,
   createCorrigendumCorrection,
   editCorrigendumChange,
   listCorrigendumChanges,
@@ -148,6 +151,18 @@ export default function CorrigendumWorkspace({
       setSuccess("Corrigendum analysis retry started.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not retry corrigendum analysis.");
+    }
+  }
+
+  async function handleCancel(documentId: string) {
+    setError("");
+    setSuccess("");
+    try {
+      await deleteTenderDocument(companyId, tenderId, documentId);
+      await onRefresh();
+      setSuccess("Corrigendum cancelled and removed from the tender.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not remove the corrigendum.");
     }
   }
 
@@ -334,6 +349,14 @@ export default function CorrigendumWorkspace({
               <span className={`status-chip status-${selectedDocument.extraction_status}`}>
                 {statusLabel(selectedDocument.extraction_status)}
               </span>
+              {selectedDocument.extraction_status !== "completed" && (
+                <DocumentProcessingProgress
+                  status={selectedDocument.extraction_status}
+                  progress={selectedDocument.progress}
+                  onCancel={() => void handleCancel(selectedDocument.id)}
+                  cancelLabel="Cancel and delete"
+                />
+              )}
               {selectedDocument.extraction_error && (
                 <p className="form-message form-error" role="alert">
                   {selectedDocument.extraction_error}
@@ -723,7 +746,7 @@ function statusLabel(status: TenderDocument["extraction_status"]): string {
     case "completed":
       return "Processed — review";
     case "needs_ocr":
-      return "OCR required";
+      return "Unreadable after OCR";
     case "failed":
       return "Failed";
   }

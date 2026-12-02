@@ -1,3 +1,4 @@
+import inspect
 import logging
 from datetime import UTC, datetime
 from uuid import UUID
@@ -16,6 +17,7 @@ from app.models.job import Job
 from app.models.tender import TenderAnalysisRun, TenderDocument, TenderRequirement
 from app.repositories.tenders import TenderRepository
 from app.services.jobs import JobService
+from app.services.progress import is_job_cancelled, update_job_progress
 from app.storage.tender_documents import TenderDocumentStorage
 
 TENDER_ANALYSIS_JOB_TYPE = "tender.analyze_original"
@@ -83,10 +85,28 @@ class TenderAnalysisService:
         document.extraction_status = "processing"
         document.extraction_error = None
         self.session.commit()
+        update_job_progress(
+            self.session,
+            job_id,
+            percent=15,
+            current_step="extract_text",
+            step_label="Extracting selectable text from tender PDF...",
+        )
+
+        def _on_ocr_page(page_number: int, total_ocr_pages: int) -> None:
+            update_job_progress(
+                self.session,
+                job_id,
+                percent=15 + int(18 * page_number / max(1, total_ocr_pages)),
+                current_step="extract_text",
+                step_label=f"Fast local OCR · scanned page {page_number}/{total_ocr_pages}...",
+            )
 
         page_texts = extract_pdf_pages(
             self.storage.path_for(document.storage_key),
             max_pages=self.max_pages,
+            on_ocr_page=_on_ocr_page,
+            should_cancel=lambda: is_job_cancelled(self.session, job_id),
         )
         run.page_count = len(page_texts)
         document.page_count = len(page_texts)
@@ -100,8 +120,8 @@ class TenderAnalysisService:
                     category="document",
                     status="needs_ocr",
                     message=(
-                        "No selectable text was found. OCR is not available in this phase; "
-                        "provide a text-searchable PDF or review the source manually."
+                        "No readable text could be extracted, even after local OCR; upload a clearer PDF "
+                        "or review the source manually."
                     ),
                 )
             )
@@ -111,25 +131,63 @@ class TenderAnalysisService:
             run.completed_at = datetime.now(UTC)
             document.extraction_status = "needs_ocr"
             document.extraction_error = (
-                "No selectable text was found. OCR is not available in this phase."
+                "No readable text could be extracted, even after local OCR."
             )
             result = {"extraction_status": "needs_ocr", "page_count": len(page_texts)}
             JobService(self.session, self.company_id).complete(job_id, result)
             self.session.commit()
             return result
 
-        try:
-            candidates, findings = self.agent.analyze(
-                page_texts,
-                source_document_id=document_id,
+        update_job_progress(
+            self.session,
+            job_id,
+            percent=35,
+            current_step="ai_analysis",
+            step_label=f"Analyzing {len(page_texts)} pages with AI for tender clauses...",
+        )
+        if is_job_cancelled(self.session, job_id):
+            raise TenderProcessingError("cancelled_by_user", "Processing cancelled by user.")
+
+        def _on_chunk(chunk_idx: int, total_chunks: int, start_page: int, end_page: int) -> None:
+            pct = 35 + int(50 * (chunk_idx - 1) / max(1, total_chunks))
+            update_job_progress(
+                self.session,
+                job_id,
+                percent=pct,
+                current_step="ai_analysis",
+                step_label=f"AI analysis (batch {chunk_idx}/{total_chunks} · pages {start_page}–{end_page})",
             )
+
+        try:
+            sig = inspect.signature(self.agent.analyze)
+            if "on_chunk" in sig.parameters:
+                candidates, findings = self.agent.analyze(
+                    page_texts,
+                    source_document_id=document_id,
+                    on_chunk=_on_chunk,
+                    should_cancel=lambda: is_job_cancelled(self.session, job_id),
+                )
+            else:
+                candidates, findings = self.agent.analyze(
+                    page_texts,
+                    source_document_id=document_id,
+                )
         except InvalidTenderInterpretation as exc:
             raise TenderProcessingError("invalid_llm_output", str(exc)) from exc
+        if is_job_cancelled(self.session, job_id):
+            raise TenderProcessingError("cancelled_by_user", "Processing cancelled by user.")
         if any(candidate.source_document_id != document_id for candidate in candidates):
             raise TenderProcessingError(
                 "invalid_analysis_source",
                 "The analysis returned a candidate linked to a different source document.",
             )
+        update_job_progress(
+            self.session,
+            job_id,
+            percent=85,
+            current_step="save_results",
+            step_label=f"Verifying and saving {len(candidates)} extracted requirements...",
+        )
         if not candidates:
             suspected_candidates, _ = TenderAnalysisAgent().analyze(
                 page_texts,

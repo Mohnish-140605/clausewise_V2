@@ -1,4 +1,5 @@
 import { apiRequest } from "./client";
+import type { ProcessingProgress } from "./progress";
 
 export type CompanyDocumentStatus =
   | "pending"
@@ -30,6 +31,7 @@ export interface CompanyDocument {
   page_count: number | null;
   current_job_id: string | null;
   job_status: string | null;
+  progress?: ProcessingProgress | null;
   latest_run: CompanyEvidenceRun | null;
   created_at: string;
 }
@@ -96,6 +98,16 @@ export function retryCompanyDocument(
   return apiRequest<CompanyDocument>(
     `${companyDocumentsPath(companyId)}/${documentId}/retry`,
     { method: "POST" },
+  );
+}
+
+export function deleteCompanyDocument(
+  companyId: string,
+  documentId: string,
+): Promise<void> {
+  return apiRequest<void>(
+    `${companyDocumentsPath(companyId)}/${documentId}`,
+    { method: "DELETE" },
   );
 }
 

@@ -6,10 +6,22 @@ export const WORKFLOW_STAGE_LABELS: Record<string, string> = {
   validate: "Validating company and tender",
   original_analysis: "Analyzing original tender",
   original_review: "Reviewing original requirements",
+  confirm_no_changes: "Confirming no corrigendum changes",
   source_validation: "Validating approved sources",
   compliance_assessment: "Assessing compliance",
   completed: "Workflow complete",
 };
+
+export const WORKFLOW_TIMELINE_STAGES = [
+  "validate",
+  "original_analysis",
+  "original_review",
+  "corrigendum_analysis",
+  "corrigendum_review",
+  "source_validation",
+  "compliance_assessment",
+  "completed",
+] as const;
 
 function eventDecision(event: WorkflowEvent): string | null {
   const detailDecision =

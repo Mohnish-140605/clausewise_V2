@@ -27,6 +27,7 @@ from app.schemas.tender import (
     TenderRequirementCorrectionCreate,
 )
 from app.services.jobs import JobService
+from app.services.progress import is_job_cancelled, update_job_progress
 from app.services.requirement_versions import (
     EffectiveRequirement,
     RequirementVersionError,
@@ -109,10 +110,28 @@ class CorrigendumAnalysisService:
         document.extraction_status = "processing"
         document.extraction_error = None
         self.session.commit()
+        update_job_progress(
+            self.session,
+            job_id,
+            percent=15,
+            current_step="extract_text",
+            step_label="Extracting selectable text from corrigendum PDF...",
+        )
+
+        def _on_ocr_page(page_number: int, total_ocr_pages: int) -> None:
+            update_job_progress(
+                self.session,
+                job_id,
+                percent=15 + int(18 * page_number / max(1, total_ocr_pages)),
+                current_step="extract_text",
+                step_label=f"Fast local OCR · scanned page {page_number}/{total_ocr_pages}...",
+            )
 
         page_texts = extract_pdf_pages(
             self.storage.path_for(document.storage_key),
             max_pages=self.max_pages,
+            on_ocr_page=_on_ocr_page,
+            should_cancel=lambda: is_job_cancelled(self.session, job_id),
         )
         run.page_count = len(page_texts)
         document.page_count = len(page_texts)
@@ -123,7 +142,7 @@ class CorrigendumAnalysisService:
                     "category": "document",
                     "status": "needs_ocr",
                     "message": (
-                        "No selectable text was found. OCR is unavailable; upload a searchable "
+                        "No readable text could be extracted, even after local OCR; upload a clearer "
                         "corrigendum PDF before evaluating later amendments."
                     ),
                 }
@@ -132,7 +151,7 @@ class CorrigendumAnalysisService:
             run.completed_at = datetime.now(UTC)
             document.extraction_status = "needs_ocr"
             document.extraction_error = (
-                "No selectable text was found. OCR is unavailable for corrigenda."
+                "No readable text could be extracted, even after local OCR."
             )
             result = {"extraction_status": "needs_ocr", "page_count": len(page_texts)}
             JobService(self.session, self.company_id).complete(job_id, result)
@@ -164,6 +183,13 @@ class CorrigendumAnalysisService:
                     "At least one approved requirement with fully supported source wording "
                     "is required before analyzing corrigendum changes.",
                 )
+            update_job_progress(
+                self.session,
+                job_id,
+                percent=35,
+                current_step="ai_analysis",
+                step_label=f"Analyzing {len(page_texts)} corrigendum pages against {len(supported_baseline)} baseline clauses...",
+            )
             candidates = self.agent.analyze(
                 page_texts,
                 source_document_id=document_id,
@@ -173,6 +199,14 @@ class CorrigendumAnalysisService:
             raise TenderProcessingError("invalid_llm_output", str(exc)) from exc
         except RequirementVersionError as exc:
             raise TenderProcessingError("invalid_requirement_history", str(exc)) from exc
+
+        update_job_progress(
+            self.session,
+            job_id,
+            percent=85,
+            current_step="save_results",
+            step_label=f"Validating and saving {len(candidates)} corrigendum changes...",
+        )
 
         run.status = "completed"
         run.findings = [
