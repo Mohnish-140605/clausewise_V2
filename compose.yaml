@@ -1,0 +1,76 @@
+services:
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    env_file:
+      - ./deploy.env
+    environment:
+      DATABASE_URL: sqlite:////data/clausewise.db
+      TENDER_DOCUMENT_STORAGE_DIR: /data/tender_documents
+      COMPANY_DOCUMENT_STORAGE_DIR: /data/company_documents
+      WORKFLOW_CHECKPOINT_DB_PATH: /data/workflow_checkpoints.sqlite
+    command:
+      - sh
+      - -c
+      - python -m alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8765 --proxy-headers --forwarded-allow-ips='*'
+    volumes:
+      - clausewise_data:/data
+    expose:
+      - "8765"
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - from urllib.request import urlopen; urlopen('http://127.0.0.1:8765/api/v1/health', timeout=4)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+    depends_on:
+      api:
+        condition: service_healthy
+    expose:
+      - "80"
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["llm"]
+    network_mode: "service:api"
+    depends_on:
+      - api
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN in deploy.env}
+    depends_on:
+      - frontend
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  clausewise_data:
+  caddy_data:
+  caddy_config:
+  ollama_data:

@@ -48,3 +48,6 @@ backend/var/
 
 # Operating system files
 .DS_Store
+
+# Deployment secrets
+/deploy.env

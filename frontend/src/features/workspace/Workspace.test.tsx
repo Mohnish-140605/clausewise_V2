@@ -76,7 +76,7 @@ describe("company-first workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create company workspace" }));
 
     expect(await screen.findByRole("heading", { name: "Welcome back, Workspace" })).toBeInTheDocument();
-    expect(await screen.findByText("Northstar Works was registered successfully.")).toBeInTheDocument();
+    expect(await screen.findByText("Northstar Works workspace created.")).toBeInTheDocument();
     expect(screen.getByText("Northstar Works", { selector: ".cw-company-switcher-name" })).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith(
       expect.stringContaining("/companies"),

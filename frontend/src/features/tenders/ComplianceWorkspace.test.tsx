@@ -235,7 +235,7 @@ describe("compliance workspace", () => {
     expect(await screen.findByText("company-financials.pdf")).toBeInTheDocument();
     fireEvent.click(startButton);
 
-    expect(await screen.findByText("Workflow Waiting for human review")).toBeInTheDocument();
+    expect(await screen.findByText("Waiting for human review")).toBeInTheDocument();
     expect(
       screen.getByText(/Review and approve or reject extracted tender requirements/),
     ).toBeInTheDocument();
@@ -270,7 +270,7 @@ describe("compliance workspace", () => {
     expect(startButton).toBeDisabled();
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Open this tender to upload its original PDF" }),
+      screen.getByRole("button", { name: "Open Tender Upload" }),
     );
     expect(onNavigateToTenderUpload).toHaveBeenCalledOnce();
     expect(

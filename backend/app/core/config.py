@@ -51,8 +51,13 @@ class Settings(BaseSettings):
                 raise ValueError("SMTP_HOST and SMTP_FROM_EMAIL are required in production for email OTP delivery.")
             if self.smtp_username and not self.smtp_password:
                 raise ValueError("SMTP_PASSWORD is required when SMTP_USERNAME is set.")
-            if any(origin.startswith("http://") and "localhost" not in origin and "127.0.0.1" not in origin for origin in self.cors_origins):
-                raise ValueError("Production CORS origins must use HTTPS.")
+            if any(not origin.startswith("https://") for origin in self.cors_origins):
+                raise ValueError("Every production CORS origin must use HTTPS.")
+            if not self.frontend_app_url.startswith("https://"):
+                raise ValueError("FRONTEND_APP_URL must use HTTPS in production.")
+            if self.google_client_id and self.google_client_secret:
+                if not self.google_redirect_uri.startswith("https://"):
+                    raise ValueError("GOOGLE_REDIRECT_URI must use HTTPS in production.")
         return self
 
     model_config = SettingsConfigDict(

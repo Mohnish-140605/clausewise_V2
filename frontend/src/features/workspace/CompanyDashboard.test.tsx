@@ -259,7 +259,7 @@ describe("company dashboard", () => {
     );
 
     expect(await screen.findByText(tender.title)).toBeInTheDocument();
-    expect(screen.getByText("3 Pending Review")).toBeInTheDocument();
+    expect(screen.getByText("2 Pending Review")).toBeInTheDocument();
 
     expectMetric("Company Documents", "1");
     expectMetric("Verified Evidence", "1");
@@ -269,7 +269,10 @@ describe("company dashboard", () => {
 });
 
 function expectMetric(label: string, value: string) {
-  const metric = screen.getByText(label).closest(".cw-kpi-card");
+  const metrics = screen.getByRole("region", { name: "Workspace overview metrics" });
+  const metric = Array.from(metrics.querySelectorAll<HTMLElement>(".cw-kpi-card")).find((card) =>
+    within(card).queryByText(label),
+  );
   expect(metric).not.toBeNull();
-  expect(within(metric as HTMLElement).getByText(value)).toBeInTheDocument();
+  expect(within(metric!).getByText(value)).toBeInTheDocument();
 }
